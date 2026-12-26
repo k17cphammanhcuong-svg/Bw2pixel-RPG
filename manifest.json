@@ -10,13 +10,13 @@
   "icons": [
     {
       "src": "./assets/island/altar.png",
-      "sizes": "192x192",
+      "sizes": "233x240",
       "type": "image/png",
       "purpose": "any"
     },
     {
       "src": "./assets/island/wonder.png",
-      "sizes": "512x512",
+      "sizes": "135x230",
       "type": "image/png",
       "purpose": "any"
     }

@@ -10,12 +10,18 @@
 
   const ASSET_MANIFEST = {
     island_map: "assets/island_map.webp?v=1",
-    snow_wolf_master: "assets/snow_wolf_master_4frames.webp?v=4",
-    wolf_good_master: "assets/wolf_good_master_4frames_v2.webp?v=4",
-    wolf_good: "assets/wolf_good.png",
-    wolf_evil: "assets/wolf_evil.png",
+    snow_wolf_master: "assets/snow_wolf_master_4frames.webp?v=5",
+    wolf_good_master: "assets/wolf_good_master_4frames_v2.webp?v=5",
+    wolf_evil_master: "assets/wolf_evil_master_4frames.webp?v=1",
+    wolf_evil_cub: "assets/wolf_evil_cub_4frames.webp?v=1",
+    wolf_good_actions: "assets/wolf_good_actions.webp?v=1",
+    wolf_evil_actions: "assets/wolf_evil_actions.webp?v=1",
+    wolf_good: "assets/wolf_good.png?v=2",
+    wolf_evil: "assets/wolf_evil.png?v=2",
     villager_male: "assets/villager_male.png",
     villager_female: "assets/villager_female.png",
+    villager_male_sheet: "assets/villager_male_sheet.png?v=1",
+    villager_female_sheet: "assets/villager_female_sheet.png?v=1",
     island_altar: "assets/island/altar.png",
     island_house: "assets/island/house.png",
     island_granary: "assets/island/granary.png",
@@ -30,6 +36,8 @@
     island_windmill: "assets/island/windmill.png",
     island_market: "assets/island/market.png",
     island_school: "assets/island/school.png",
+    island_sanctuary_well: "assets/island/sanctuary_well.png?v=1",
+    island_sanctuary_well_evil: "assets/island/sanctuary_well_evil.png?v=1",
   };
 
   const ISLAND_EVIL_KEYS = [
@@ -105,7 +113,39 @@
       const bgG = data[1];
       const bgB = data[2];
       const bgA = data[3];
-      const hasOpaqueCorner = bgA > 10;
+      const hasOpaqueCorner = bgA > 200;
+      const isStrictKeyColor = (r, g, b) => r > 220 && b > 220 && g < 35;
+      let hasOpaqueKeyBorder = false;
+      if (!hasOpaqueCorner) {
+        for (let x = 0; x < width && !hasOpaqueKeyBorder; x++) {
+          const topIdx = x * 4;
+          if (data[topIdx + 3] > 200 && isStrictKeyColor(data[topIdx], data[topIdx + 1], data[topIdx + 2])) {
+            hasOpaqueKeyBorder = true;
+            break;
+          }
+          if (height > 1) {
+            const botIdx = ((height - 1) * width + x) * 4;
+            if (data[botIdx + 3] > 200 && isStrictKeyColor(data[botIdx], data[botIdx + 1], data[botIdx + 2])) {
+              hasOpaqueKeyBorder = true;
+              break;
+            }
+          }
+        }
+        for (let y = 1; y < height - 1 && !hasOpaqueKeyBorder; y++) {
+          const leftIdx = y * width * 4;
+          if (data[leftIdx + 3] > 200 && isStrictKeyColor(data[leftIdx], data[leftIdx + 1], data[leftIdx + 2])) {
+            hasOpaqueKeyBorder = true;
+            break;
+          }
+          if (width > 1) {
+            const rightIdx = (y * width + width - 1) * 4;
+            if (data[rightIdx + 3] > 200 && isStrictKeyColor(data[rightIdx], data[rightIdx + 1], data[rightIdx + 2])) {
+              hasOpaqueKeyBorder = true;
+              break;
+            }
+          }
+        }
+      }
       const tolSq = tolerance * tolerance;
 
       let minX = width;
@@ -114,41 +154,74 @@
       let maxY = 0;
       let modified = false;
 
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const i = (y * width + x) * 4;
-          const a = data[i + 3];
-          if (a === 0) continue;
-
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          let shouldRemove = false;
-
+      if (hasOpaqueCorner || hasOpaqueKeyBorder) {
+        const isRemovableBgOrKey = (idx) => {
+          const a = data[idx + 3];
+          if (a === 0) return true;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
           if (hasOpaqueCorner) {
             const dr = r - bgR;
             const dg = g - bgG;
             const db = b - bgB;
-            if (dr * dr + dg * dg + db * db <= tolSq) {
-              shouldRemove = true;
-            }
+            if (dr * dr + dg * dg + db * db <= tolSq) return true;
+            return r > 135 && b > 135 && g < 115 && r - g > 45 && b - g > 45;
           }
+          return isStrictKeyColor(r, g, b);
+        };
 
-          if (!shouldRemove) {
-            if (r > 135 && b > 135 && g < 115 && r - g > 45 && b - g > 45) {
-              shouldRemove = true;
-            }
+        // Exterior-only BFS flood-fill from image perimeter: protects legitimate interior purple/magenta art
+        // (e.g., boss_void_archmage staff crystal/runes, enemy_brute chest core/shield rune).
+        const totalPx = width * height;
+        const visited = new Uint8Array(totalPx);
+        const queue = new Int32Array(totalPx);
+        let qHead = 0;
+        let qTail = 0;
+
+        const tryEnqueue = (x, y) => {
+          if (x < 0 || x >= width || y < 0 || y >= height) return;
+          const p = y * width + x;
+          if (visited[p]) return;
+          if (isRemovableBgOrKey(p * 4)) {
+            visited[p] = 1;
+            queue[qTail++] = p;
           }
+        };
 
-          if (shouldRemove) {
+        for (let x = 0; x < width; x++) {
+          tryEnqueue(x, 0);
+          if (height > 1) tryEnqueue(x, height - 1);
+        }
+        for (let y = 1; y < height - 1; y++) {
+          tryEnqueue(0, y);
+          if (width > 1) tryEnqueue(width - 1, y);
+        }
+
+        while (qHead < qTail) {
+          const p = queue[qHead++];
+          const x = p % width;
+          const y = (p - x) / width;
+          const i = p * 4;
+          if (data[i + 3] !== 0) {
             data[i + 3] = 0;
             modified = true;
-          } else {
-            if (x < minX) minX = x;
-            if (y < minY) minY = y;
-            if (x > maxX) maxX = x;
-            if (y > maxY) maxY = y;
           }
+          tryEnqueue(x - 1, y);
+          tryEnqueue(x + 1, y);
+          tryEnqueue(x, y - 1);
+          tryEnqueue(x, y + 1);
+        }
+      }
+
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] === 0) continue;
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
         }
       }
 
@@ -265,7 +338,7 @@
               reject(new Error(`Không thể tải ảnh: ${src}`));
             }
           };
-          const baseUrl = src.includes("island/") ? `${src}?v=20261209p` : src;
+          const baseUrl = src.includes("island/") && !src.includes("?") ? `${src}?v=20261226m4` : src;
           const retryTag = left < retries ? `${baseUrl.includes("?") ? "&" : "?"}r=${retries - left}` : "";
           img.src = `${baseUrl}${retryTag}`;
         });
@@ -278,14 +351,23 @@
         key === "island_map" ||
         key.includes("snow_wolf") ||
         key.includes("wolf_good_master") ||
+        key.includes("wolf_evil_master") ||
+        key.includes("wolf_evil_cub") ||
+        key.includes("wolf_good_actions") ||
+        key.includes("wolf_evil_actions") ||
         key.includes("master") ||
-        key.includes("spritesheet");
+        key.includes("spritesheet") ||
+        key.includes("_sheet") ||
+        key.includes("sanctuary_well");
+      const rawW = img.naturalWidth || img.width;
+      const rawH = img.naturalHeight || img.height;
       const processed = isRawImage
         ? {
             canvas: img,
             image: img,
-            width: img.naturalWidth || img.width,
-            height: img.naturalHeight || img.height,
+            width: rawW,
+            height: rawH,
+            bbox: { x: 0, y: 0, w: rawW, h: rawH },
           }
         : removeBackground(img, tolerance, false);
       if (!processed || !isDrawableReady(processed.canvas)) return null;

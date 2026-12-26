@@ -1601,7 +1601,66 @@
         ctx.restore();
       }
 
-      super.render(ctx, assets, showDebug);
+      const sheetKey = this.gender === "female" ? "villager_female_sheet" : "villager_male_sheet";
+      const sheet = assets && typeof assets.get === "function" ? assets.get(sheetKey) : null;
+      if (sheet && sheet.canvas && sheet.width > 0 && sheet.height > 0) {
+        const cols = 4;
+        const rows = 4;
+        const cw = sheet.width / cols;
+        const ch = sheet.height / rows;
+        const isWorking = Boolean(
+          this.workTarget && !this.isMoving && (this.workTick || 0) > 0
+        );
+        const emoteSym = this.emote && this.emote.symbol ? this.emote.symbol : "";
+        const isPraying = Boolean(
+          !this.isMoving &&
+            !isWorking &&
+            (this.profession === "worshipper" ||
+              emoteSym === "♥" ||
+              emoteSym === "🙏" ||
+              emoteSym === "🏮" ||
+              emoteSym === "★")
+        );
+        const row = isWorking ? 2 : isPraying ? 3 : this.isMoving ? 1 : 0;
+        const fps = row === 1 ? 8 : row === 2 ? 7 : row === 3 ? 5 : 3.2;
+        const col = Math.floor((this.animTime || 0) * fps) % cols;
+
+        const aspect = cw / Math.max(1, ch);
+        const drawH = Math.max(4, Math.round(this.drawHeight * this.growScale));
+        const drawW = Math.max(4, Math.round(drawH * aspect));
+        const heightRatio = Math.min(1, (this.z || 0) / 140);
+        const shadowScale = 1 - heightRatio * 0.48;
+        const shadowAlpha = 0.34 * (1 - heightRatio * 0.55);
+        const shadowRx = Math.max(6, Math.round(drawW * this.shadowScale * shadowScale));
+        const shadowRy = Math.max(3, Math.round(shadowRx * 0.38));
+
+        ctx.save();
+        ctx.fillStyle = `rgba(9, 18, 16, ${shadowAlpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.ellipse(Math.round(this.x), Math.round(this.y), shadowRx, shadowRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const shakeX = this.shakeTimer > 0 ? Math.sin(this.animTime * 55) * 3 : 0;
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.translate(Math.round(this.x + shakeX), Math.round(this.y - (this.z || 0)));
+        if (this.facing < 0) ctx.scale(-1, 1);
+        ctx.drawImage(
+          sheet.canvas,
+          col * cw,
+          row * ch,
+          cw,
+          ch,
+          Math.round(-drawW / 2),
+          Math.round(-drawH),
+          drawW,
+          drawH
+        );
+        ctx.restore();
+      } else {
+        super.render(ctx, assets, showDebug);
+      }
 
       // 0. Huy hiệu em bé đang lớn
       if (this.isChild) {

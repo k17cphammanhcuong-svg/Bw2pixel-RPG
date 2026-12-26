@@ -3737,7 +3737,7 @@ test("Gói B: New Blessings (Undying Will lethal save, Corpse Blast AoE, Soul Ha
   const swSrc = fs.readFileSync(path.resolve(process.cwd(), "sw.js"), "utf8");
   assert.ok(htmlSrc.includes("btnWolfSkillE") && htmlSrc.includes("btnWolfSkillT"), "index.html contains #btnWolfSkillE and #btnWolfSkillT");
   assert.ok(htmlSrc.includes("/15</span>"), "index.html displays /15 blessing cap");
-  assert.ok(/bw2pixel-cache-v2[67]/.test(swSrc), "sw.js cache bumped to v26+");
+  assert.ok(/bw2pixel-cache-v(?:2[6-9]|[3-9]\d)/.test(swSrc), "sw.js cache bumped to v26+");
 });
 
 test("Mana Overflow to Diamonds, Early Wave Rewards (<=15s included), and East Quarry 1v1 Arena Spot", () => {
@@ -3844,9 +3844,9 @@ test("Mana Overflow to Diamonds, Early Wave Rewards (<=15s included), and East Q
   const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
   const swSrc = fs.readFileSync(path.resolve(process.cwd(), "sw.js"), "utf8");
   assert.ok(htmlSrc.includes("js/village.js?v=16"), "index.html bumped village.js to v16");
-  assert.ok(htmlSrc.includes("js/combat.js?v=19"), "index.html bumped combat.js to v19");
-  assert.ok(htmlSrc.includes("js/main.js?v=34"), "index.html bumped main.js to v34");
-  assert.ok(swSrc.includes("bw2pixel-cache-v27"), "sw.js cache bumped to v27");
+  assert.ok(htmlSrc.includes("js/combat.js?v=20"), "index.html bumped combat.js to v20");
+  assert.ok(htmlSrc.includes("js/main.js?v=35"), "index.html bumped main.js to v35");
+  assert.ok(swSrc.includes("bw2pixel-cache-v28"), "sw.js cache bumped to v28");
   assert.ok(!mainSrc.includes("<small>(+15M)</small>"), "btnCallWave no longer shows old +15M label");
 });
 

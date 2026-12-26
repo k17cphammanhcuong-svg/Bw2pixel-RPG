@@ -4,7 +4,7 @@ import "../js/snow_wolf_animator.js";
 
 const WolfAnimCore = globalThis.WolfAnimCore;
 
-test("ANIMS matches 8x7 master sprite sheet spec (3072x1792, 384x256/cell, foot anchor y=243)", () => {
+test("ANIMS matches 8x7 master sprite sheet spec (1536x896 WebP, logical 384x256/cell, foot anchor y=243)", () => {
   assert.equal(WolfAnimCore.SHEET_COLS, 8);
   assert.equal(WolfAnimCore.SHEET_ROWS, 7);
   assert.equal(WolfAnimCore.CELL_WIDTH, 384);
@@ -189,7 +189,7 @@ test("resolveCreatureMasterAnim maps idle directions, all emotes, and 4-legged w
     isCombatSprint: false,
   });
   assert.equal(walkUpLeft4.animName, "walk_up");
-  assert.deepEqual(walkUpLeft4.cols, [4, 5]);
+  assert.deepEqual(walkUpLeft4.cols, [6, 7]);
   assert.equal(walkUpLeft4.fps, 5.0);
 
   const walkUpRight4Sprint = WolfAnimCore.resolveCreatureMasterAnim({
@@ -199,7 +199,7 @@ test("resolveCreatureMasterAnim maps idle directions, all emotes, and 4-legged w
     usingBipedSheet: false,
     isCombatSprint: true,
   });
-  assert.deepEqual(walkUpRight4Sprint.cols, [6, 7]);
+  assert.deepEqual(walkUpRight4Sprint.cols, [4, 5]);
   assert.equal(walkUpRight4Sprint.fps, 6.5);
 
   // 2-legged walk_down & walk_up keep full 4 frames unchanged
@@ -249,4 +249,72 @@ test("resolveProtonConstructor handles direct constructor and UMD default export
   assert.equal(WolfAnimCore.resolveProtonConstructor(FakeProton), FakeProton);
   assert.equal(WolfAnimCore.resolveProtonConstructor({ default: FakeProton }), FakeProton);
   assert.equal(WolfAnimCore.resolveProtonConstructor(null), null);
+});
+
+test("resolveCreatureActionSheetAnim maps sit/run/cast/slapped/petted to 4x5 action sheet rows and defers sleep/walk", () => {
+  assert.equal(WolfAnimCore.ACTION_SHEET_COLS, 4);
+  assert.equal(WolfAnimCore.ACTION_SHEET_ROWS, 5);
+  assert.equal(WolfAnimCore.ACTION_CELL_WIDTH, 192);
+  assert.equal(WolfAnimCore.ACTION_CELL_HEIGHT, 128);
+
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ slapFlash: 0.2 }).row, 3);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_hurt_shame" }).name, "slapped");
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_happy_pet" }).row, 4);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_cast_rain" }).row, 2);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isCasting: true }).name, "cast");
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_idle_sit" }).row, 0);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ aiState: "WAITING_DECREE", isMoving: false }).name, "sit");
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isCombatSprint: true, isMoving: true }).row, 1);
+
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isSleeping: true }), null);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isStunned: true, slapFlash: 0.2 }), null);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isMoving: true, isCombatSprint: false }), null);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_eat" }), null);
+});
+
+test("SnowWolfAnimator._getActiveCols matches cub walk_up/walk_down geometry and pathfinding persists lastHorizontalFacing", () => {
+  const SnowWolfAnimator = globalThis.SnowWolfAnimator;
+  assert.equal(typeof SnowWolfAnimator, "function");
+
+  const cub = new SnowWolfAnimator(null, { level: 3, x: 200, y: 200 });
+  cub.lastHorizontalFacing = -1;
+  assert.deepEqual(cub._getActiveCols("walk_up"), [6, 7]);
+  assert.deepEqual(cub._getActiveCols("walk_down"), [0, 1]);
+
+  cub.lastHorizontalFacing = 1;
+  assert.deepEqual(cub._getActiveCols("walk_up"), [4, 5]);
+  assert.deepEqual(cub._getActiveCols("walk_down"), [2, 3]);
+
+  // Adult biped sheet keeps all 4 columns for walk_up
+  const adult = new SnowWolfAnimator(null, { level: 7, x: 200, y: 200 });
+  adult.lastHorizontalFacing = -1;
+  assert.deepEqual(adult._getActiveCols("walk_up"), [4, 5, 6, 7]);
+
+  // Pathfinding left -> up preserves lastHorizontalFacing = -1 and picks [6, 7]
+  cub.path = [{ x: 100, y: 200 }];
+  cub.pathIndex = 0;
+  cub.update(0.016);
+  assert.equal(cub.facing, "left");
+  assert.equal(cub.lastHorizontalFacing, -1);
+
+  cub.path = [{ x: cub.x, y: cub.y - 120 }];
+  cub.pathIndex = 0;
+  cub.update(0.016);
+  assert.equal(cub.facing, "up");
+  assert.equal(cub.lastHorizontalFacing, -1);
+  assert.deepEqual(cub._getActiveCols(cub.currentAnim), [6, 7]);
+
+  // Pathfinding right -> up updates lastHorizontalFacing = 1 and picks [4, 5]
+  cub.path = [{ x: cub.x + 120, y: cub.y }];
+  cub.pathIndex = 0;
+  cub.update(0.016);
+  assert.equal(cub.facing, "right");
+  assert.equal(cub.lastHorizontalFacing, 1);
+
+  cub.path = [{ x: cub.x, y: cub.y - 120 }];
+  cub.pathIndex = 0;
+  cub.update(0.016);
+  assert.equal(cub.facing, "up");
+  assert.equal(cub.lastHorizontalFacing, 1);
+  assert.deepEqual(cub._getActiveCols(cub.currentAnim), [4, 5]);
 });

@@ -1,11 +1,11 @@
 /**
  * js/snow_wolf_animator.js
  * ============================================================================
- * Hệ thống điều khiển hoạt ảnh Sói Thần 8×7 (3072×1792 px · 384×256 px/ô · neo chân y = 243)
+ * Hệ thống điều khiển hoạt ảnh Sói Thần 8×7 (1536×896 px WebP · 192×128 px/ô, tỉ lệ 3:2 chuẩn neo chân y = 243/256)
  * Hỗ trợ:
  *  - Tiến hóa theo Level 1–10:
- *      + Level 1–6: wolf_good_master_4frames_v2.png (dạng 4 chân)
- *      + Level 7–10: snow_wolf_master_4frames.png (dạng 2 chân chiến binh)
+ *      + Level 1–6: wolf_good_master_4frames_v2.webp (dạng 4 chân)
+ *      + Level 7–10: snow_wolf_master_4frames.webp (dạng 2 chân chiến binh)
  *  - Giữ nguyên tọa độ (x, y) & trạng thái hoạt ảnh khi tiến hóa Lv 6 -> Lv 7,
  *    kèm nổ hạt ánh sáng/sét từ Proton.js trên canvas lớp phủ riêng.
  *  - Tích hợp Proton.js (tụ hào quang điện khi roar, tia sét polar khi attack, nổ tiến hóa).
@@ -198,7 +198,8 @@
         cols = facing === -1 ? [0, 1] : [2, 3];
         fps = isCombatSprint ? 6.5 : 5.0;
       } else if (animName === "walk_up") {
-        cols = facing === -1 ? [4, 5] : [6, 7];
+        // Visually verified: r0c4,r0c5 face UP-RIGHT (+13..+15px), r0c6,r0c7 face UP-LEFT (-15..-13px)
+        cols = facing === -1 ? [6, 7] : [4, 5];
         fps = isCombatSprint ? 6.5 : 5.0;
       }
     } else if (animName.startsWith("walk_")) {
@@ -628,7 +629,7 @@
       // Dùng 3 khung bước đều cho Sói 4 chân khi đi ngang để dáng đứng idle và bước đi tự nhiên
       if (this.level <= 6) {
         if (animName === "walk_down") return this.lastHorizontalFacing === -1 ? [0, 1] : [2, 3];
-        if (animName === "walk_up") return this.lastHorizontalFacing === -1 ? [4, 5] : [6, 7];
+        if (animName === "walk_up") return this.lastHorizontalFacing === -1 ? [6, 7] : [4, 5];
         if (animName === "walk_right") return [1, 2, 3];
         if (animName === "walk_left") return [5, 6, 7];
         if (animName === "wonder") return [0, 1, 3];
@@ -688,8 +689,9 @@
             const vy = (pdy / dist) * this.speed;
             this.x += vx * dt;
             this.y += vy * dt;
-            const dirRes = resolveDirectionWithHysteresis(vx, vy, this.facing, this.facing === "left" ? -1 : 1);
+            const dirRes = resolveDirectionWithHysteresis(vx, vy, this.facing, this.lastHorizontalFacing);
             this.facing = dirRes.moveDir;
+            this.lastHorizontalFacing = dirRes.facing;
             this.setAnim(`walk_${this.facing}`, false);
           }
         } else {
@@ -795,6 +797,74 @@
     }
   }
 
+  const ACTION_SHEET_COLS = 4;
+  const ACTION_SHEET_ROWS = 5;
+  const ACTION_CELL_WIDTH = 192;
+  const ACTION_CELL_HEIGHT = 128;
+  const ACTION_ANCHOR_X = 96;
+  const ACTION_ANCHOR_Y = 121;
+  const ACTION_ROWS = {
+    sit:     { row: 0, fps: 4.0, loop: true  },
+    run:     { row: 1, fps: 9.5, loop: true  },
+    cast:    { row: 2, fps: 7.0, loop: false },
+    slapped: { row: 3, fps: 8.0, loop: false },
+    petted:  { row: 4, fps: 6.0, loop: true  },
+  };
+
+  /**
+   * Map high-priority wolf behaviors to the dedicated 4x5 action sheet (sit/run/cast/slapped/petted).
+   * Returns null when the 8x7 master sheet should be rendered instead (walk/attack/eat/sleep/work/etc.).
+   */
+  function resolveCreatureActionSheetAnim(state = {}) {
+    const {
+      actKey = null,
+      aiState = "IDLE",
+      isMoving = false,
+      isCasting = false,
+      isSleeping = false,
+      isStunned = false,
+      slapFlash = 0,
+      isCombatSprint = false,
+    } = state;
+
+    if (isSleeping || isStunned || actKey === "wolf_sleep") return null;
+
+    let name = null;
+    if (slapFlash > 0 || actKey === "wolf_hurt_shame") {
+      name = "slapped";
+    } else if (actKey === "wolf_happy_pet") {
+      name = "petted";
+    } else if (
+      isCasting ||
+      actKey === "wolf_cast_rain" ||
+      actKey === "wolf_attack_lightning" ||
+      actKey === "wolf_titan_burst"
+    ) {
+      name = "cast";
+    } else if (
+      actKey === "wolf_idle_sit" ||
+      (!isMoving &&
+        !actKey &&
+        (aiState === "WAITING_DECREE" || aiState === "THINKING" || aiState === "OBSERVE_VILLAGER"))
+    ) {
+      name = "sit";
+    } else if (isCombatSprint && isMoving && !actKey) {
+      name = "run";
+    }
+
+    if (!name) return null;
+    const def = ACTION_ROWS[name];
+    return {
+      name,
+      row: def.row,
+      cols: ACTION_SHEET_COLS,
+      fps: def.fps,
+      loop: def.loop,
+      anchorRatioX: ACTION_ANCHOR_X / ACTION_CELL_WIDTH,
+      anchorRatioY: ACTION_ANCHOR_Y / ACTION_CELL_HEIGHT,
+    };
+  }
+
   const WolfAnimCore = {
     SHEET_COLS,
     SHEET_ROWS,
@@ -802,12 +872,20 @@
     CELL_HEIGHT,
     FOOT_ANCHOR_X,
     FOOT_ANCHOR_Y,
+    ACTION_SHEET_COLS,
+    ACTION_SHEET_ROWS,
+    ACTION_CELL_WIDTH,
+    ACTION_CELL_HEIGHT,
+    ACTION_ANCHOR_X,
+    ACTION_ANCHOR_Y,
+    ACTION_ROWS,
     ANIMS,
     clampLevel,
     getSheetFormForLevel,
     didCrossEvolution,
     resolveDirectionWithHysteresis,
     resolveCreatureMasterAnim,
+    resolveCreatureActionSheetAnim,
     selectFrameIndex,
     computeSpriteSlice,
     resolveProtonConstructor,

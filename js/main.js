@@ -16648,6 +16648,37 @@
         draw: () => this.altar.render(ctx, this.elapsed, this.creature.isEvil(), this.ready ? this.assets : null, sunState, evilRatio),
       });
 
+      // Giếng Thánh Cầu Nguyện (Sanctuary Well) bên quảng trường Đền Thờ — chuyển sang bản Hắc Ám khi đảo Ác, giữ tỉ lệ 1:1 sắc nét
+      if (this.ready && this.assets && this.altar) {
+        const wellKey = evilRatio >= 0.5 || this.creature.isEvil() ? "island_sanctuary_well_evil" : "island_sanctuary_well";
+        const wellSprite = this.assets.get(wellKey) || this.assets.get("island_sanctuary_well");
+        if (wellSprite && wellSprite.canvas) {
+          const wellX = Math.round(this.altar.x - 108);
+          const wellY = Math.round(this.altar.y + 42);
+          const wellSize = 68;
+          drawList.push({
+            y: wellY,
+            draw: () => {
+              const shAlpha = sunState ? sunState.shadowAlpha : 0.34;
+              ctx.save();
+              ctx.fillStyle = `rgba(8, 16, 18, ${shAlpha.toFixed(2)})`;
+              ctx.beginPath();
+              ctx.ellipse(wellX, wellY - 2, Math.round(wellSize * 0.42), Math.round(wellSize * 0.16), 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(
+                wellSprite.canvas,
+                Math.round(wellX - wellSize / 2),
+                Math.round(wellY - wellSize + 6),
+                wellSize,
+                wellSize
+              );
+              ctx.restore();
+            },
+          });
+        }
+      }
+
       // Lửa trại ấm áp rìa quảng trường Đền Thờ vào ban đêm khi đảo yên bình (60 FPS lightweight)
       const hasRaidNow =
         (this.waves && this.waves.state === "ACTIVE") ||

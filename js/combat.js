@@ -2473,12 +2473,12 @@
             shadowStrip._cellW,
             shadowStrip._cellH,
             Math.round(-drawW * 0.5),
-            Math.round(-drawH * 0.92),
+            Math.round(-drawH * (243 / 256)),
             drawW,
             drawH
           );
         } else {
-          ctx.drawImage(quadWolfSheet, col * cw, row * ch, cw, ch, Math.round(-drawW * 0.5), Math.round(-drawH * 0.92), drawW, drawH);
+          ctx.drawImage(quadWolfSheet, col * cw, row * ch, cw, ch, Math.round(-drawW * 0.5), Math.round(-drawH * (243 / 256)), drawW, drawH);
         }
         if (this.hitFlash > 0) {
           ctx.globalAlpha = 0.55;

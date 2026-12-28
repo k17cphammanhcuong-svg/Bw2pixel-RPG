@@ -4,58 +4,53 @@ import "../js/snow_wolf_animator.js";
 
 const WolfAnimCore = globalThis.WolfAnimCore;
 
-test("ANIMS matches 8x7 master sprite sheet spec (1536x896 WebP, logical 384x256/cell, foot anchor y=243)", () => {
-  assert.equal(WolfAnimCore.SHEET_COLS, 8);
-  assert.equal(WolfAnimCore.SHEET_ROWS, 7);
-  assert.equal(WolfAnimCore.CELL_WIDTH, 384);
+test("WolfAnimCore matches 6x1 horizontal strip spec (1536x256 PNG, 256x256/frame, left-facing)", () => {
+  assert.equal(WolfAnimCore.SHEET_COLS, 6);
+  assert.equal(WolfAnimCore.SHEET_ROWS, 1);
+  assert.equal(WolfAnimCore.CELL_WIDTH, 256);
   assert.equal(WolfAnimCore.CELL_HEIGHT, 256);
-  assert.equal(WolfAnimCore.FOOT_ANCHOR_X, 192);
-  assert.equal(WolfAnimCore.FOOT_ANCHOR_Y, 243);
+  assert.equal(WolfAnimCore.SPRITE_DEFAULT_FACING, -1);
 
-  const expected = {
-    walk_down:    [0, [0, 1, 2, 3]],
-    walk_up:      [0, [4, 5, 6, 7]],
-    walk_right:   [1, [0, 1, 2, 3]],
-    walk_left:    [1, [4, 5, 6, 7]],
-    attack_down:  [2, [0, 1, 2, 3]],
-    attack_up:    [2, [4, 5, 6, 7]],
-    attack_right: [3, [0, 1, 2, 3]],
-    attack_left:  [3, [4, 5, 6, 7]],
-    wonder:       [4, [0, 1, 2, 3]],
-    roar:         [4, [4, 5, 6, 7]],
-    eat:          [5, [0, 1, 2, 3]],
-    sleep:        [5, [4, 5, 6, 7]],
-    work:         [6, [0, 1, 2, 3]],
-  };
+  assert.equal(WolfAnimCore.SHEET_META.idle.key, "wolf_idle");
+  assert.equal(WolfAnimCore.SHEET_META.idle.src, "assets/wolf_idle.png");
+  assert.equal(WolfAnimCore.SHEET_META.idle.cols, 6);
+  assert.equal(WolfAnimCore.SHEET_META.idle.rows, 1);
 
-  assert.equal(Object.keys(WolfAnimCore.ANIMS).length, 13);
-  for (const [name, [row, cols]] of Object.entries(expected)) {
-    const def = WolfAnimCore.ANIMS[name];
-    assert.ok(def, `Missing animation ${name}`);
-    assert.equal(def.row, row, `${name} row mismatch`);
-    assert.deepEqual(def.cols, cols, `${name} cols mismatch`);
+  assert.equal(WolfAnimCore.SHEET_META.walk.key, "wolf_walk");
+  assert.equal(WolfAnimCore.SHEET_META.walk.src, "assets/wolf_walk.png");
+  assert.equal(WolfAnimCore.SHEET_META.walk.cols, 6);
+  assert.equal(WolfAnimCore.SHEET_META.walk.rows, 1);
+
+  for (const [name, def] of Object.entries(WolfAnimCore.ANIMS)) {
+    assert.equal(def.row, 0, `${name} row must be 0`);
+    assert.deepEqual(def.cols, [0, 1, 2, 3, 4, 5], `${name} must use 6 frames`);
+    assert.ok(def.sheetKey === "wolf_idle" || def.sheetKey === "wolf_walk", `${name} uses valid new sheet`);
   }
 });
 
-test("computeSpriteSlice returns exact pixel coords and clamps out-of-range indices", () => {
-  const s1 = WolfAnimCore.computeSpriteSlice(3072, 1792, 4, 2);
-  assert.equal(s1.sx, 1536);
-  assert.equal(s1.sy, 512);
-  assert.equal(s1.sw, 384);
-  assert.equal(s1.sh, 256);
-  assert.equal(s1.anchorRatioX, 192 / 384);
-  assert.equal(s1.anchorRatioY, 243 / 256);
+test("computeSpriteSlice slices 1536x256 into exact 256x256 frames and clamps indices", () => {
+  const s0 = WolfAnimCore.computeSpriteSlice(1536, 256, 0, 0, "idle");
+  assert.equal(s0.sx, 0);
+  assert.equal(s0.sy, 0);
+  assert.equal(s0.sw, 256);
+  assert.equal(s0.sh, 256);
 
-  const clampedHigh = WolfAnimCore.computeSpriteSlice(3072, 1792, 99, 99);
-  assert.equal(clampedHigh.sx, 7 * 384);
-  assert.equal(clampedHigh.sy, 6 * 256);
+  const s3 = WolfAnimCore.computeSpriteSlice(1536, 256, 3, 0, "walk");
+  assert.equal(s3.sx, 768);
+  assert.equal(s3.sy, 0);
+  assert.equal(s3.sw, 256);
+  assert.equal(s3.sh, 256);
 
-  const clampedLow = WolfAnimCore.computeSpriteSlice(3072, 1792, -3, -2);
+  const clampedHigh = WolfAnimCore.computeSpriteSlice(1536, 256, 99, 5, "walk");
+  assert.equal(clampedHigh.sx, 5 * 256);
+  assert.equal(clampedHigh.sy, 0);
+
+  const clampedLow = WolfAnimCore.computeSpriteSlice(1536, 256, -3, -2, "idle");
   assert.equal(clampedLow.sx, 0);
   assert.equal(clampedLow.sy, 0);
 });
 
-test("Evolution levels Lv 1-6 select fourLegged and Lv 7-10 select twoLegged", () => {
+test("Evolution levels Lv 1-6 and Lv 7-10 keep clamping and evolution detection", () => {
   assert.equal(WolfAnimCore.clampLevel(0), 1);
   assert.equal(WolfAnimCore.clampLevel(-5), 1);
   assert.equal(WolfAnimCore.clampLevel(15), 10);
@@ -76,172 +71,75 @@ test("Evolution levels Lv 1-6 select fourLegged and Lv 7-10 select twoLegged", (
 });
 
 test("resolveDirectionWithHysteresis prevents diagonal jitter near 45 degrees", () => {
-  // Moving almost diagonally while previously walking right should stay right
   const stayRight = WolfAnimCore.resolveDirectionWithHysteresis(10, 11, "right", 1);
   assert.equal(stayRight.moveDir, "right");
   assert.equal(stayRight.facing, 1);
 
-  // Moving strongly downward switches to down
   const switchDown = WolfAnimCore.resolveDirectionWithHysteresis(6, 18, "right", 1);
   assert.equal(switchDown.moveDir, "down");
 
-  // While already moving down, mild diagonal stays down
   const stayDown = WolfAnimCore.resolveDirectionWithHysteresis(10, 9.5, "down", 1);
   assert.equal(stayDown.moveDir, "down");
 
-  // Tiny jitter below threshold preserves previous direction
   const tiny = WolfAnimCore.resolveDirectionWithHysteresis(-1.2, 1.5, "up", -1);
   assert.equal(tiny.moveDir, "up");
   assert.equal(tiny.facing, -1);
 });
 
-test("resolveCreatureMasterAnim maps idle directions, all emotes, and 4-legged walk stride cleanly", () => {
-  // Idle preserves up/down/left/right
-  const idleUp = WolfAnimCore.resolveCreatureMasterAnim({ isMoving: false, moveDir: "up", usingBipedSheet: true });
-  assert.equal(idleUp.animName, "walk_up");
-  assert.equal(idleUp.isIdlePose, true);
+test("resolveCreatureMasterAnim maps movement to walk and falls back all unimplemented actions to idle", () => {
+  const moving = WolfAnimCore.resolveCreatureMasterAnim({ isMoving: true, moveDir: "right", facing: 1 });
+  assert.equal(moving.animName, "walk");
+  assert.equal(moving.sheetKey, "wolf_walk");
+  assert.deepEqual(moving.cols, [0, 1, 2, 3, 4, 5]);
+  assert.equal(moving.isIdlePose, false);
 
-  const idleDown = WolfAnimCore.resolveCreatureMasterAnim({ isMoving: false, moveDir: "down", usingBipedSheet: false });
-  assert.equal(idleDown.animName, "walk_down");
-  assert.equal(idleDown.isIdlePose, true);
+  const sprint = WolfAnimCore.resolveCreatureMasterAnim({ isMoving: true, isCombatSprint: true });
+  assert.equal(sprint.sheetKey, "wolf_walk");
+  assert.ok(sprint.fps > moving.fps);
 
-  // Four-legged calm walk excludes leap frame 0/4; combat sprint uses all 4 frames
-  const calmRight = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "right",
-    facing: 1,
-    usingBipedSheet: false,
-    isCombatSprint: false,
-  });
-  assert.equal(calmRight.animName, "walk_right");
-  assert.deepEqual(calmRight.cols, [1, 2, 3]);
+  const idle = WolfAnimCore.resolveCreatureMasterAnim({ isMoving: false });
+  assert.equal(idle.animName, "idle");
+  assert.equal(idle.sheetKey, "wolf_idle");
+  assert.deepEqual(idle.cols, [0, 1, 2, 3, 4, 5]);
 
-  const sprintRight = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "right",
-    facing: 1,
-    usingBipedSheet: false,
-    isCombatSprint: true,
-  });
-  assert.deepEqual(sprintRight.cols, [0, 1, 2, 3]);
+  // All actions without dedicated sheets safely fall back to wolf_idle
+  const fallbackKeys = [
+    "wolf_attack_bite",
+    "wolf_fish_pounce",
+    "wolf_cast_rain",
+    "wolf_attack_lightning",
+    "wolf_roar_howl",
+    "wolf_titan_burst",
+    "wolf_eat",
+    "wolf_feast",
+    "wolf_sleep",
+    "wolf_build",
+    "wolf_repair",
+    "wolf_happy_pet",
+    "wolf_hurt_shame",
+    "wolf_idle_sit",
+    "wolf_wonder",
+  ];
+  for (const actKey of fallbackKeys) {
+    const res = WolfAnimCore.resolveCreatureMasterAnim({ actKey, isMoving: true });
+    assert.equal(res.sheetKey, "wolf_idle", `${actKey} should fall back to wolf_idle`);
+    assert.equal(res.animName, "idle", `${actKey} animName should be idle`);
+  }
 
-  // Previously unmapped actionAnim keys map to dedicated non-walk animations
-  const pet = WolfAnimCore.resolveCreatureMasterAnim({ actKey: "wolf_happy_pet", isMoving: false, usingBipedSheet: false });
-  assert.equal(pet.animName, "wonder");
-  assert.deepEqual(pet.cols, [0, 1, 3]);
-
-  const lightning = WolfAnimCore.resolveCreatureMasterAnim({ actKey: "wolf_attack_lightning", isMoving: false });
-  assert.equal(lightning.animName, "roar");
-
-  const pounce = WolfAnimCore.resolveCreatureMasterAnim({ actKey: "wolf_fish_pounce", moveDir: "left", facing: -1 });
-  assert.equal(pounce.animName, "attack_left");
-  assert.equal(pounce.isOneShot, true);
-
-  const build = WolfAnimCore.resolveCreatureMasterAnim({ actKey: "wolf_build", isMoving: false });
-  assert.equal(build.animName, "work");
-
-  // 4-legged attack_up drops misdrawn col 6 -> [4, 5, 7]; 2-legged keeps [4, 5, 6, 7]
-  const attackUp4Leg = WolfAnimCore.resolveCreatureMasterAnim({
-    actKey: "wolf_attack_bite",
-    moveDir: "up",
-    facing: 1,
-    usingBipedSheet: false,
-  });
-  assert.equal(attackUp4Leg.animName, "attack_up");
-  assert.deepEqual(attackUp4Leg.cols, [4, 5, 7]);
-
-  const attackUp2Leg = WolfAnimCore.resolveCreatureMasterAnim({
-    actKey: "wolf_attack_bite",
-    moveDir: "up",
-    facing: 1,
-    usingBipedSheet: true,
-  });
-  assert.equal(attackUp2Leg.animName, "attack_up");
-  assert.deepEqual(attackUp2Leg.cols, [4, 5, 6, 7]);
-
-  // 4-legged walk_down & walk_up lock to 2 same-direction frames by facing (no head-flipping)
-  const walkDownLeft4 = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "down",
-    facing: -1,
-    usingBipedSheet: false,
-    isCombatSprint: false,
-  });
-  assert.equal(walkDownLeft4.animName, "walk_down");
-  assert.deepEqual(walkDownLeft4.cols, [0, 1]);
-  assert.equal(walkDownLeft4.fps, 5.0);
-
-  const walkDownRight4Sprint = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "down",
-    facing: 1,
-    usingBipedSheet: false,
-    isCombatSprint: true,
-  });
-  assert.deepEqual(walkDownRight4Sprint.cols, [2, 3]);
-  assert.equal(walkDownRight4Sprint.fps, 6.5);
-
-  const walkUpLeft4 = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "up",
-    facing: -1,
-    usingBipedSheet: false,
-    isCombatSprint: false,
-  });
-  assert.equal(walkUpLeft4.animName, "walk_up");
-  assert.deepEqual(walkUpLeft4.cols, [6, 7]);
-  assert.equal(walkUpLeft4.fps, 5.0);
-
-  const walkUpRight4Sprint = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "up",
-    facing: 1,
-    usingBipedSheet: false,
-    isCombatSprint: true,
-  });
-  assert.deepEqual(walkUpRight4Sprint.cols, [4, 5]);
-  assert.equal(walkUpRight4Sprint.fps, 6.5);
-
-  // 2-legged walk_down & walk_up keep full 4 frames unchanged
-  const walkDown2Leg = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "down",
-    facing: -1,
-    usingBipedSheet: true,
-    isCombatSprint: false,
-  });
-  assert.deepEqual(walkDown2Leg.cols, [0, 1, 2, 3]);
-
-  const walkUp2Leg = WolfAnimCore.resolveCreatureMasterAnim({
-    isMoving: true,
-    moveDir: "up",
-    facing: 1,
-    usingBipedSheet: true,
-    isCombatSprint: false,
-  });
-  assert.deepEqual(walkUp2Leg.cols, [4, 5, 6, 7]);
+  // Legacy 4x5 action sheet resolver is disabled
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_idle_sit" }), null);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ slapFlash: 0.2 }), null);
+  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isCombatSprint: true, isMoving: true }), null);
 });
 
-test("selectFrameIndex is deterministic and clamps one-shot attacks without wrap-around", () => {
-  assert.equal(WolfAnimCore.selectFrameIndex({ isIdlePose: true, animTimer: 5, colsLength: 4, fps: 8 }), 0);
-
-  // One-shot attack progresses 0 -> 1 -> 2 -> 3 and holds at 3
+test("selectFrameIndex cycles cleanly across 6 frames and handles one-shot clamping", () => {
+  assert.equal(WolfAnimCore.selectFrameIndex({ isIdlePose: true, animTimer: 5, colsLength: 6, fps: 6 }), 0);
+  assert.equal(WolfAnimCore.selectFrameIndex({ isOneShot: false, animTimer: 0.5, colsLength: 6, fps: 6 }), 3);
+  assert.equal(WolfAnimCore.selectFrameIndex({ isOneShot: false, animTimer: 1.0, colsLength: 6, fps: 6 }), 0);
   assert.equal(
-    WolfAnimCore.selectFrameIndex({ isOneShot: true, actionTimer: 0.0, actionDuration: 0.4, colsLength: 4 }),
-    0
+    WolfAnimCore.selectFrameIndex({ isOneShot: true, actionTimer: 0.99, actionDuration: 0.4, colsLength: 6 }),
+    5
   );
-  assert.equal(
-    WolfAnimCore.selectFrameIndex({ isOneShot: true, actionTimer: 0.25, actionDuration: 0.4, colsLength: 4 }),
-    2
-  );
-  assert.equal(
-    WolfAnimCore.selectFrameIndex({ isOneShot: true, actionTimer: 0.99, actionDuration: 0.4, colsLength: 4 }),
-    3
-  );
-
-  // Looping walk wraps smoothly
-  assert.equal(WolfAnimCore.selectFrameIndex({ isOneShot: false, animTimer: 0.5, colsLength: 4, fps: 8 }), 0);
-  assert.equal(WolfAnimCore.selectFrameIndex({ isOneShot: false, animTimer: 0.625, colsLength: 4, fps: 8 }), 1);
 });
 
 test("resolveProtonConstructor handles direct constructor and UMD default export", () => {
@@ -251,70 +149,46 @@ test("resolveProtonConstructor handles direct constructor and UMD default export
   assert.equal(WolfAnimCore.resolveProtonConstructor(null), null);
 });
 
-test("resolveCreatureActionSheetAnim maps sit/run/cast/slapped/petted to 4x5 action sheet rows and defers sleep/walk", () => {
-  assert.equal(WolfAnimCore.ACTION_SHEET_COLS, 4);
-  assert.equal(WolfAnimCore.ACTION_SHEET_ROWS, 5);
-  assert.equal(WolfAnimCore.ACTION_CELL_WIDTH, 192);
-  assert.equal(WolfAnimCore.ACTION_CELL_HEIGHT, 128);
-
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ slapFlash: 0.2 }).row, 3);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_hurt_shame" }).name, "slapped");
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_happy_pet" }).row, 4);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_cast_rain" }).row, 2);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isCasting: true }).name, "cast");
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_idle_sit" }).row, 0);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ aiState: "WAITING_DECREE", isMoving: false }).name, "sit");
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isCombatSprint: true, isMoving: true }).row, 1);
-
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isSleeping: true }), null);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isStunned: true, slapFlash: 0.2 }), null);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ isMoving: true, isCombatSprint: false }), null);
-  assert.equal(WolfAnimCore.resolveCreatureActionSheetAnim({ actKey: "wolf_eat" }), null);
-});
-
-test("SnowWolfAnimator._getActiveCols matches cub walk_up/walk_down geometry and pathfinding persists lastHorizontalFacing", () => {
+test("SnowWolfAnimator switches cleanly between idle and walk sheets and persists horizontal facing", () => {
   const SnowWolfAnimator = globalThis.SnowWolfAnimator;
-  assert.equal(typeof SnowWolfAnimator, "function");
+  const fakeIdle = { width: 1536, height: 256, tag: "idle" };
+  const fakeWalk = { width: 1536, height: 256, tag: "walk" };
+  const wolf = new SnowWolfAnimator(fakeIdle, {
+    idleImage: fakeIdle,
+    walkImage: fakeWalk,
+    level: 1,
+    x: 200,
+    y: 200,
+  });
 
-  const cub = new SnowWolfAnimator(null, { level: 3, x: 200, y: 200 });
-  cub.lastHorizontalFacing = -1;
-  assert.deepEqual(cub._getActiveCols("walk_up"), [6, 7]);
-  assert.deepEqual(cub._getActiveCols("walk_down"), [0, 1]);
+  assert.equal(wolf.getActiveSheetName(), "idle");
+  assert.equal(wolf.getActiveSpriteSheet(), fakeIdle);
 
-  cub.lastHorizontalFacing = 1;
-  assert.deepEqual(cub._getActiveCols("walk_up"), [4, 5]);
-  assert.deepEqual(cub._getActiveCols("walk_down"), [2, 3]);
+  // Move left -> uses walk sheet and lastHorizontalFacing = -1
+  wolf.path = [{ x: 100, y: 200 }];
+  wolf.pathIndex = 0;
+  wolf.update(0.016);
+  assert.equal(wolf.facing, "left");
+  assert.equal(wolf.lastHorizontalFacing, -1);
+  assert.equal(wolf.getActiveSheetName(), "walk");
+  assert.equal(wolf.getActiveSpriteSheet(), fakeWalk);
 
-  // Adult biped sheet keeps all 4 columns for walk_up
-  const adult = new SnowWolfAnimator(null, { level: 7, x: 200, y: 200 });
-  adult.lastHorizontalFacing = -1;
-  assert.deepEqual(adult._getActiveCols("walk_up"), [4, 5, 6, 7]);
+  // Move right -> uses walk sheet and lastHorizontalFacing = 1
+  wolf.path = [{ x: 300, y: 200 }];
+  wolf.pathIndex = 0;
+  wolf.update(0.016);
+  assert.equal(wolf.facing, "right");
+  assert.equal(wolf.lastHorizontalFacing, 1);
+  assert.equal(wolf.getActiveSpriteSheet(), fakeWalk);
 
-  // Pathfinding left -> up preserves lastHorizontalFacing = -1 and picks [6, 7]
-  cub.path = [{ x: 100, y: 200 }];
-  cub.pathIndex = 0;
-  cub.update(0.016);
-  assert.equal(cub.facing, "left");
-  assert.equal(cub.lastHorizontalFacing, -1);
+  // Attack falls back to idle sheet
+  wolf.attack();
+  assert.equal(wolf.getActiveSheetName(), "idle");
+  assert.equal(wolf.getActiveSpriteSheet(), fakeIdle);
 
-  cub.path = [{ x: cub.x, y: cub.y - 120 }];
-  cub.pathIndex = 0;
-  cub.update(0.016);
-  assert.equal(cub.facing, "up");
-  assert.equal(cub.lastHorizontalFacing, -1);
-  assert.deepEqual(cub._getActiveCols(cub.currentAnim), [6, 7]);
-
-  // Pathfinding right -> up updates lastHorizontalFacing = 1 and picks [4, 5]
-  cub.path = [{ x: cub.x + 120, y: cub.y }];
-  cub.pathIndex = 0;
-  cub.update(0.016);
-  assert.equal(cub.facing, "right");
-  assert.equal(cub.lastHorizontalFacing, 1);
-
-  cub.path = [{ x: cub.x, y: cub.y - 120 }];
-  cub.pathIndex = 0;
-  cub.update(0.016);
-  assert.equal(cub.facing, "up");
-  assert.equal(cub.lastHorizontalFacing, 1);
-  assert.deepEqual(cub._getActiveCols(cub.currentAnim), [4, 5]);
+  // Evolution increases scale multiplier smoothly on the same 2 sheets
+  const s1 = wolf.getLevelScaleMultiplier();
+  wolf.setLevel(10);
+  const s10 = wolf.getLevelScaleMultiplier();
+  assert.ok(s10 > s1, "Level 10 scale multiplier should be greater than Level 1");
 });

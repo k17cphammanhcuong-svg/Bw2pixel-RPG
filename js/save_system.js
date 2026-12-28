@@ -649,7 +649,7 @@
           c.alignment = Number.isFinite(data.creature.alignment)
             ? Math.max(-100, Math.min(100, data.creature.alignment))
             : 0;
-          c.spriteKey = c.isEvil() ? "wolf_evil" : "wolf_good";
+          c.spriteKey = "wolf_idle";
           this._visualAlignment = c.alignment;
           if (this.village) this.village._alignment = c.alignment;
           if (Number.isFinite(data.creature.hunger)) c.hunger = data.creature.hunger;
@@ -831,7 +831,7 @@
               c.divineTraits.push("legacy_echo");
             }
           }
-          c.spriteKey = c.isEvil() ? "wolf_evil" : "wolf_good";
+          c.spriteKey = "wolf_idle";
           c.updateGrowthScale(false);
           if (typeof this.village.refreshSynergies === "function") {
             this.village.refreshSynergies();

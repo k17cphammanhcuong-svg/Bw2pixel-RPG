@@ -1,46 +1,87 @@
 /**
  * js/snow_wolf_animator.js
  * ============================================================================
- * Hệ thống điều khiển hoạt ảnh Sói Thần 8×7 (1536×896 px WebP · 192×128 px/ô, tỉ lệ 3:2 chuẩn neo chân y = 243/256)
- * Hỗ trợ:
- *  - Tiến hóa theo Level 1–10:
- *      + Level 1–6: wolf_good_master_4frames_v2.webp (dạng 4 chân)
- *      + Level 7–10: snow_wolf_master_4frames.webp (dạng 2 chân chiến binh)
- *  - Giữ nguyên tọa độ (x, y) & trạng thái hoạt ảnh khi tiến hóa Lv 6 -> Lv 7,
- *    kèm nổ hạt ánh sáng/sét từ Proton.js trên canvas lớp phủ riêng.
- *  - Tích hợp Proton.js (tụ hào quang điện khi roar, tia sét polar khi attack, nổ tiến hóa).
- *  - Tích hợp Pathfinding.js (PF.Grid + PF.AStarFinder + PF.Util.smoothenPath).
- *  - Xuất nhân logic thuần `WolfAnimCore` dùng chung cho `Creature` và unit test.
+ * Hệ thống điều khiển hoạt ảnh Sói Thần dải ngang 6 frame (1536×256 px PNG · 256×256 px/frame, góc nhìn 3/4)
+ * Dùng chung 2 sprite sheet mới cho MỌI cấp độ (Lv 1–10) & biến thể (Thiện / Ác / Chibi / Tiến hóa):
+ *  - assets/wolf_idle.png : đứng yên + dự phòng tạm cho mọi hành động chưa có sheet riêng
+ *                           (Attack, Cast, Roar, Eat, Sleep, Work, Wonder, Sit, Petted, Slapped...)
+ *  - assets/wolf_walk.png : di chuyển (lật ngang bằng scale(-1, 1) khi quay phải; ảnh gốc quay trái)
+ * Tích hợp Proton.js (hào quang điện, tia sét polar, nổ tiến hóa) và Pathfinding.js (A*).
+ * Xuất nhân logic thuần `WolfAnimCore` dùng chung cho `Creature` và unit test.
  */
 (function (global) {
   "use strict";
 
-  const SHEET_COLS = 8;
-  const SHEET_ROWS = 7;
-  const CELL_WIDTH = 384;
+  const SHEET_COLS = 6;
+  const SHEET_ROWS = 1;
+  const CELL_WIDTH = 256;
   const CELL_HEIGHT = 256;
-  const FOOT_ANCHOR_X = 192;
-  const FOOT_ANCHOR_Y = 243;
+  // Ảnh gốc quay sang TRÁI (-1); lật ngang khi facing === 1 (quay sang PHẢI)
+  const SPRITE_DEFAULT_FACING = -1;
+  const FOOT_ANCHOR_X = 124;
+  const FOOT_ANCHOR_Y = 248;
 
-  /** Cấu hình 13 hoạt ảnh chuẩn (mỗi hoạt ảnh 4 khung hình liên tiếp) dùng chung cho cả 2 sprite sheet */
+  /** Thông số căn chân & chuẩn hóa chiều cao thực đo từ PNG gốc 1536×256 */
+  const SHEET_META = {
+    idle: {
+      key: "wolf_idle",
+      src: "assets/wolf_idle.png",
+      cols: 6,
+      rows: 1,
+      cellW: 256,
+      cellH: 256,
+      anchorX: 115,
+      anchorY: 250,
+      visibleHeightRatio: 194 / 256,
+      fps: 6.5,
+      loop: true,
+    },
+    walk: {
+      key: "wolf_walk",
+      src: "assets/wolf_walk.png",
+      cols: 6,
+      rows: 1,
+      cellW: 256,
+      cellH: 256,
+      anchorX: 124,
+      anchorY: 247,
+      visibleHeightRatio: 228 / 256,
+      fps: 9.0,
+      loop: true,
+    },
+  };
+
+  const SIX_COLS = [0, 1, 2, 3, 4, 5];
+
+  /**
+   * Cấu hình hoạt ảnh thống nhất trên 2 dải ngang 6 frame (wolf_idle / wolf_walk).
+   * Mọi hành động chưa có sprite riêng tạm trỏ dự phòng về `idle`.
+   */
   const ANIMS = {
-    walk_down:    { row: 0, cols: [0, 1, 2, 3], fps: 8,  loop: true,  idleCol: 0 },
-    walk_up:      { row: 0, cols: [4, 5, 6, 7], fps: 8,  loop: true,  idleCol: 4 },
-    walk_right:   { row: 1, cols: [0, 1, 2, 3], fps: 8,  loop: true,  idleCol: 0 },
-    walk_left:    { row: 1, cols: [4, 5, 6, 7], fps: 8,  loop: true,  idleCol: 4 },
-    attack_down:  { row: 2, cols: [0, 1, 2, 3], fps: 12, loop: false, idleCol: 0 },
-    attack_up:    { row: 2, cols: [4, 5, 6, 7], fps: 12, loop: false, idleCol: 4 },
-    attack_right: { row: 3, cols: [0, 1, 2, 3], fps: 12, loop: false, idleCol: 0 },
-    attack_left:  { row: 3, cols: [4, 5, 6, 7], fps: 12, loop: false, idleCol: 4 },
-    wonder:       { row: 4, cols: [0, 1, 2, 3], fps: 6,  loop: true,  idleCol: 0 },
-    roar:         { row: 4, cols: [4, 5, 6, 7], fps: 8,  loop: true,  idleCol: 4 },
-    eat:          { row: 5, cols: [0, 1, 2, 3], fps: 7,  loop: true,  idleCol: 0 },
-    sleep:        { row: 5, cols: [4, 5, 6, 7], fps: 3,  loop: true,  idleCol: 4 },
-    work:         { row: 6, cols: [0, 1, 2, 3], fps: 8,  loop: true,  idleCol: 0 },
+    idle:         { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    walk:         { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 9.0, loop: true,  idleCol: 0 },
+    walk_down:    { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 9.0, loop: true,  idleCol: 0 },
+    walk_up:      { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 9.0, loop: true,  idleCol: 0 },
+    walk_right:   { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 9.0, loop: true,  idleCol: 0 },
+    walk_left:    { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 9.0, loop: true,  idleCol: 0 },
+    run:          { sheet: "walk", sheetKey: "wolf_walk", row: 0, cols: SIX_COLS, fps: 11.5, loop: true, idleCol: 0 },
+    attack_down:  { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    attack_up:    { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    attack_right: { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    attack_left:  { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    wonder:       { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    roar:         { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 7.5, loop: true,  idleCol: 0 },
+    eat:          { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    sleep:        { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 4.5, loop: true,  idleCol: 0 },
+    work:         { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    sit:          { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.0, loop: true,  idleCol: 0 },
+    cast:         { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 7.5, loop: true,  idleCol: 0 },
+    slapped:      { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
+    petted:       { sheet: "idle", sheetKey: "wolf_idle", row: 0, cols: SIX_COLS, fps: 6.5, loop: true,  idleCol: 0 },
   };
 
   /**
-   * Chuẩn hóa Level về khoảng [1, 10] và xác định dạng sprite sheet + sự kiện vượt mốc tiến hóa.
+   * Chuẩn hóa Level về khoảng [1, 10] và giữ hàm tương thích mốc tiến hóa Lv 6 -> Lv 7.
    */
   function clampLevel(level) {
     const n = Number(level);
@@ -69,14 +110,12 @@
       return { moveDir, facing };
     }
 
-    // Cập nhật trái/phải chỉ khi thành phần ngang đủ rõ
     if (adx > 3 && (ady <= adx * 1.45 || adx > 16)) {
       if (dx > 0) facing = 1;
       else if (dx < 0) facing = -1;
     }
 
     const wasVertical = prevDir === "up" || prevDir === "down";
-    // Hysteresis: nếu đang đi dọc thì giữ dọc trừ khi ngang trội rõ; nếu đang đi ngang thì cần dọc trội > 1.38x mới đổi
     const verticalThreshold = wasVertical ? 0.72 : 1.38;
     if (ady > 5 && ady > adx * verticalThreshold) {
       moveDir = dy > 0 ? "down" : "up";
@@ -88,7 +127,8 @@
   }
 
   /**
-   * Bộ ánh xạ trạng thái sinh vật -> tên hoạt ảnh + bộ khung hình tối ưu cho cả sheet 4 chân & 2 chân.
+   * Bộ ánh xạ trạng thái sinh vật -> 2 sheet mới (`wolf_walk` khi di chuyển, `wolf_idle` cho đứng yên
+   * và tạm dự phòng cho mọi hành động chưa có sprite riêng).
    */
   function resolveCreatureMasterAnim(state = {}) {
     const {
@@ -96,23 +136,11 @@
       aiState = "IDLE",
       islandActKey = null,
       isMoving = false,
-      moveDir = "down",
-      facing = 1,
       isCasting = false,
       isSleeping = false,
       isStunned = false,
-      usingBipedSheet = false,
       isCombatSprint = false,
     } = state;
-
-    const dirSuffix =
-      moveDir === "up"
-        ? "up"
-        : moveDir === "down"
-        ? "down"
-        : facing === -1
-        ? "left"
-        : "right";
 
     const isMeleeStrike = actKey === "wolf_attack_bite" || actKey === "wolf_fish_pounce";
     const isRoaringState =
@@ -149,72 +177,40 @@
           aiState === "WAITING_DECREE" ||
           aiState === "OBSERVE_VILLAGER"));
 
-    let animName = `walk_${dirSuffix}`;
-    let isIdlePose = false;
-    let isOneShot = false;
+    const shouldWalk =
+      isMoving &&
+      !isMeleeStrike &&
+      !isRoaringState &&
+      !isEating &&
+      !isSleepingState &&
+      !isWorkingState &&
+      !isWonderingState;
 
-    if (isMeleeStrike) {
-      animName = `attack_${dirSuffix}`;
-      isOneShot = true;
-    } else if (isRoaringState) {
-      animName = "roar";
-    } else if (isEating) {
-      animName = "eat";
-    } else if (isSleepingState) {
-      animName = "sleep";
-    } else if (isWorkingState) {
-      animName = "work";
-    } else if (isWonderingState) {
-      animName = "wonder";
-    } else if (isMoving) {
-      animName = `walk_${dirSuffix}`;
-    } else {
-      animName = `walk_${dirSuffix}`;
-      isIdlePose = true;
-    }
-
-    const baseDef = ANIMS[animName] || ANIMS.walk_down;
-    let cols = baseDef.cols.slice();
-    let fps = baseDef.fps;
-
-    // Sheet 4 chân (wolf_good_master_4frames_v2):
-    // Cột 0 (walk_right) & Cột 4 (walk_left) là tư thế phóng nước đại (gallop).
-    // Khi đứng yên hoặc đi dạo thường: dùng [1, 2, 3] / [5, 6, 7] để dáng đứng tự nhiên & bước đều;
-    // Khi chạy nước rút chiến đấu (COMBAT): dùng đủ 4 khung [0, 1, 2, 3] / [4, 5, 6, 7].
-    // Hoạt ảnh wonder: dùng [0, 1, 3] để tránh khung ngồi đột ngột ở cột 2.
-    if (!usingBipedSheet) {
-      if (animName === "walk_right") {
-        cols = isCombatSprint && isMoving ? [0, 1, 2, 3] : [1, 2, 3];
-        fps = isCombatSprint && isMoving ? 9.0 : 6.2;
-      } else if (animName === "walk_left") {
-        cols = isCombatSprint && isMoving ? [4, 5, 6, 7] : [5, 6, 7];
-        fps = isCombatSprint && isMoving ? 9.0 : 6.2;
-      } else if (animName === "wonder") {
-        cols = [0, 1, 3];
-        fps = 3.2;
-      } else if (animName === "attack_up") {
-        cols = [4, 5, 7];
-      } else if (animName === "walk_down") {
-        cols = facing === -1 ? [0, 1] : [2, 3];
-        fps = isCombatSprint ? 6.5 : 5.0;
-      } else if (animName === "walk_up") {
-        // Visually verified: r0c4,r0c5 face UP-RIGHT (+13..+15px), r0c6,r0c7 face UP-LEFT (-15..-13px)
-        cols = facing === -1 ? [6, 7] : [4, 5];
-        fps = isCombatSprint ? 6.5 : 5.0;
-      }
-    } else if (animName.startsWith("walk_")) {
-      fps = isCombatSprint ? 9.0 : 6.8;
-    }
+    const sheetName = shouldWalk ? "walk" : "idle";
+    const meta = SHEET_META[sheetName];
+    const fps = shouldWalk ? (isCombatSprint ? 11.5 : meta.fps) : isSleepingState ? 4.5 : meta.fps;
 
     return {
-      animName,
-      row: baseDef.row,
-      cols,
+      animName: sheetName,
+      sheetName,
+      sheetKey: meta.key,
+      row: 0,
+      cols: SIX_COLS.slice(),
       fps,
-      loop: !isOneShot && baseDef.loop !== false,
-      isIdlePose,
-      isOneShot,
+      loop: true,
+      isIdlePose: false,
+      isOneShot: false,
+      anchorRatioX: meta.anchorX / meta.cellW,
+      anchorRatioY: meta.anchorY / meta.cellH,
+      visibleHeightRatio: meta.visibleHeightRatio,
     };
+  }
+
+  /**
+   * Action sheet 4x5 cũ đã được gỡ bỏ; trả về null để mọi hành động dùng chung `wolf_idle` / `wolf_walk`.
+   */
+  function resolveCreatureActionSheetAnim() {
+    return null;
   }
 
   /**
@@ -226,8 +222,8 @@
     animTimer = 0,
     actionTimer = null,
     actionDuration = null,
-    colsLength = 4,
-    fps = 8,
+    colsLength = SHEET_COLS,
+    fps = 6.5,
   }) {
     const len = Math.max(1, colsLength | 0);
     if (isIdlePose) return 0;
@@ -238,7 +234,7 @@
     }
 
     const t = Math.max(0, Number.isFinite(animTimer) ? animTimer : 0);
-    const rate = Math.max(0.1, Number.isFinite(fps) ? fps : 8);
+    const rate = Math.max(0.1, Number.isFinite(fps) ? fps : 6.5);
     if (isOneShot) {
       return Math.min(len - 1, Math.floor(t * rate));
     }
@@ -246,22 +242,26 @@
   }
 
   /**
-   * Tính tọa độ cắt nguồn (sx, sy, sw, sh) chính xác trên lưới 8×7.
+   * Tính tọa độ cắt nguồn (sx, sy, sw, sh) chính xác trên dải ngang 6 frame (1536×256 px, 256×256/frame).
    */
-  function computeSpriteSlice(sheetW, sheetH, col, row) {
-    const w = Math.max(SHEET_COLS, Number(sheetW) || CELL_WIDTH * SHEET_COLS);
-    const h = Math.max(SHEET_ROWS, Number(sheetH) || CELL_HEIGHT * SHEET_ROWS);
-    const sw = w / SHEET_COLS;
-    const sh = h / SHEET_ROWS;
-    const safeCol = Math.max(0, Math.min(SHEET_COLS - 1, col | 0));
-    const safeRow = Math.max(0, Math.min(SHEET_ROWS - 1, row | 0));
+  function computeSpriteSlice(sheetW, sheetH, col, row = 0, sheetName = "idle") {
+    const meta = SHEET_META[sheetName] || SHEET_META.idle;
+    const cols = meta.cols || SHEET_COLS;
+    const rows = meta.rows || SHEET_ROWS;
+    const w = Math.max(cols, Number(sheetW) || meta.cellW * cols);
+    const h = Math.max(rows, Number(sheetH) || meta.cellH * rows);
+    const sw = w / cols;
+    const sh = h / rows;
+    const safeCol = Math.max(0, Math.min(cols - 1, col | 0));
+    const safeRow = Math.max(0, Math.min(rows - 1, row | 0));
     return {
       sx: safeCol * sw,
       sy: safeRow * sh,
       sw,
       sh,
-      anchorRatioX: FOOT_ANCHOR_X / CELL_WIDTH,
-      anchorRatioY: FOOT_ANCHOR_Y / CELL_HEIGHT,
+      anchorRatioX: meta.anchorX / meta.cellW,
+      anchorRatioY: meta.anchorY / meta.cellH,
+      visibleHeightRatio: meta.visibleHeightRatio,
     };
   }
 
@@ -282,29 +282,32 @@
 
   /**
    * Lớp SnowWolfAnimator dùng cho Đấu trường Sói (snow_wolf_demo.html) và tích hợp độc lập.
+   * Luôn dùng 2 sheet mới: `wolf_idle.png` (đứng yên / hành động dự phòng) và `wolf_walk.png` (di chuyển).
    */
   class SnowWolfAnimator {
     constructor(spriteSheet, options = {}) {
-      this.fourLeggedImage = options.fourLeggedImage || null;
-      this.twoLeggedImage = options.twoLeggedImage || spriteSheet || null;
-      this.spriteSheet = spriteSheet || this.twoLeggedImage || this.fourLeggedImage;
+      this.idleImage = options.idleImage || options.fourLeggedImage || spriteSheet || null;
+      this.walkImage = options.walkImage || options.twoLeggedImage || this.idleImage || null;
+      this.spriteSheet = spriteSheet || this.idleImage || this.walkImage;
 
       this.level = clampLevel(options.level ?? 1);
       this.x = options.x ?? 480;
       this.y = options.y ?? 340;
-      this.scale = options.scale ?? 0.5;
+      this.scale = options.scale ?? 0.6;
       this.displayWidth = options.displayWidth ?? Math.round(CELL_WIDTH * this.scale);
       this.displayHeight = options.displayHeight ?? Math.round(CELL_HEIGHT * this.scale);
       this.speed = options.speed ?? 190;
 
       // Trạng thái hoạt ảnh
       this.facing = "down";
-      this.lastHorizontalFacing = 1;
-      this.currentAnim = "walk_down";
+      this.lastHorizontalFacing = 1; // 1 = quay phải (lật ngang), -1 = quay trái (ảnh gốc)
+      this.currentAnim = "idle";
       this.frameIndex = 0;
       this.frameTimer = 0;
       this.isMoving = false;
       this.isAttacking = false;
+      this.attackTimer = 0;
+      this.attackDuration = 0.45;
       this.activeEmote = null;
       this.emoteTimer = 0;
 
@@ -403,7 +406,6 @@
         this.fxCanvas = fxCanvas;
         this.proton = new ProtonLib();
 
-        // 1. Emitter hào quang điện quanh thân khi kích hoạt roar
         const roarEm = new ProtonLib.Emitter();
         roarEm.rate = new ProtonLib.Rate(new ProtonLib.Span(5, 9), new ProtonLib.Span(0.03, 0.06));
         roarEm.addInitialize(new ProtonLib.Mass(1));
@@ -419,7 +421,6 @@
         this.proton.addEmitter(roarEm);
         this.roarEmitter = roarEm;
 
-        // 2. Emitter tia lửa sét bắn theo hướng quay mặt khi tấn công (Velocity chế độ "polar" + emit("once"))
         const atkEm = new ProtonLib.Emitter();
         atkEm.rate = new ProtonLib.Rate(new ProtonLib.Span(18, 26), 0.02);
         atkEm.addInitialize(new ProtonLib.Mass(1));
@@ -435,7 +436,6 @@
         this.proton.addEmitter(atkEm);
         this.attackEmitter = atkEm;
 
-        // 3. Emitter bùng nổ ánh sáng/sét khi tiến hóa Lv 6 -> Lv 7
         const evoEm = new ProtonLib.Emitter();
         evoEm.rate = new ProtonLib.Rate(new ProtonLib.Span(38, 52), 0.02);
         evoEm.addInitialize(new ProtonLib.Mass(1));
@@ -461,30 +461,36 @@
       }
     }
 
+    getActiveSheetName() {
+      const def = ANIMS[this.currentAnim] || ANIMS.idle;
+      return def.sheet === "walk" ? "walk" : "idle";
+    }
+
     getActiveSpriteSheet() {
-      const form = getSheetFormForLevel(this.level);
-      if (form === "twoLegged") {
-        return isImageReady(this.twoLeggedImage)
-          ? this.twoLeggedImage
-          : isImageReady(this.fourLeggedImage)
-          ? this.fourLeggedImage
+      const sheetName = this.getActiveSheetName();
+      if (sheetName === "walk") {
+        return isImageReady(this.walkImage)
+          ? this.walkImage
+          : isImageReady(this.idleImage)
+          ? this.idleImage
           : this.spriteSheet;
       }
-      return isImageReady(this.fourLeggedImage)
-        ? this.fourLeggedImage
-        : isImageReady(this.twoLeggedImage)
-        ? this.twoLeggedImage
+      return isImageReady(this.idleImage)
+        ? this.idleImage
+        : isImageReady(this.walkImage)
+        ? this.walkImage
         : this.spriteSheet;
     }
 
-    getFormLabel() {
-      return this.level >= 7 ? "Chiến Binh 2 Chân" : "Linh Sói 4 Chân";
+    getLevelScaleMultiplier() {
+      // Tạo khác biệt nhẹ giữa cấp thấp (nhỏ hơn) & tiến hóa Lv 7–10 trên cùng 2 sheet mới
+      return 0.82 + ((this.level - 1) / 9) * 0.34;
     }
 
-    /**
-     * Đổi Level (1–10), giữ nguyên tọa độ (x, y) và trạng thái hoạt ảnh đang chạy.
-     * Khi vượt mốc Lv 6 -> Lv 7, kích hoạt nổ hạt ánh sáng/sét từ Proton quanh nhân vật.
-     */
+    getFormLabel() {
+      return this.level >= 7 ? "Sói Tiến Hóa" : "Sói Cơ Bản";
+    }
+
     setLevel(nextLevel) {
       const prevLevel = this.level;
       const clamped = clampLevel(nextLevel);
@@ -518,7 +524,6 @@
 
     _triggerAttackSparks() {
       if (!this.attackEmitter || !this._attackVelocity) return;
-      // Góc polar của Proton: 0 = lên trên, 90 = phải, 180 = xuống, 270 = trái
       let angleDeg = 180;
       let ox = 0;
       let oy = 0;
@@ -556,8 +561,10 @@
     setAnim(animName, resetFrame = true) {
       if (!ANIMS[animName]) return;
       if (this.currentAnim !== animName) {
+        const prevSheet = this.getActiveSheetName();
         this.currentAnim = animName;
-        if (resetFrame) {
+        const nextSheet = this.getActiveSheetName();
+        if (resetFrame || prevSheet !== nextSheet) {
           this.frameIndex = 0;
           this.frameTimer = 0;
         }
@@ -606,8 +613,10 @@
     attack() {
       if (this.isAttacking) return;
       this.isAttacking = true;
+      this.attackTimer = 0;
       this.activeEmote = null;
       this.path = [];
+      // Tạm trỏ dự phòng về idle vì chưa có sprite Attack riêng
       this.setAnim(`attack_${this.facing}`, true);
       this._triggerAttackSparks();
     }
@@ -617,7 +626,7 @@
       this.path = [];
       if (this.activeEmote === emoteName) {
         this.activeEmote = null;
-        this.setAnim(`walk_${this.facing}`, true);
+        this.setAnim("idle", true);
         return;
       }
       this.activeEmote = emoteName;
@@ -625,16 +634,7 @@
     }
 
     _getActiveCols(animName) {
-      const def = ANIMS[animName] || ANIMS.walk_down;
-      // Dùng 3 khung bước đều cho Sói 4 chân khi đi ngang để dáng đứng idle và bước đi tự nhiên
-      if (this.level <= 6) {
-        if (animName === "walk_down") return this.lastHorizontalFacing === -1 ? [0, 1] : [2, 3];
-        if (animName === "walk_up") return this.lastHorizontalFacing === -1 ? [6, 7] : [4, 5];
-        if (animName === "walk_right") return [1, 2, 3];
-        if (animName === "walk_left") return [5, 6, 7];
-        if (animName === "wonder") return [0, 1, 3];
-        if (animName === "attack_up") return [4, 5, 7];
-      }
+      const def = ANIMS[animName] || ANIMS.idle;
       return def.cols;
     }
 
@@ -644,7 +644,6 @@
         this.evolveFlashTimer = Math.max(0, this.evolveFlashTimer - dt);
       }
 
-      // 1. Điều khiển bàn phím hoặc A* Pathfinding
       let dx = 0;
       let dy = 0;
       if (this.keys.left) dx -= 1;
@@ -652,55 +651,59 @@
       if (this.keys.up) dy -= 1;
       if (this.keys.down) dy += 1;
 
-      if (!this.isAttacking) {
-        if (dx !== 0 || dy !== 0) {
+      if (this.isAttacking) {
+        this.attackTimer += dt;
+        if (this.attackTimer >= this.attackDuration) {
+          this.isAttacking = false;
+          this.attackTimer = 0;
+          this.setAnim("idle", true);
+        }
+      } else if (dx !== 0 || dy !== 0) {
+        this.activeEmote = null;
+        this.isMoving = true;
+        const len = Math.hypot(dx, dy);
+        const vx = (dx / len) * this.speed;
+        const vy = (dy / len) * this.speed;
+        this.x += vx * dt;
+        this.y += vy * dt;
+        const dirRes = resolveDirectionWithHysteresis(vx, vy, this.facing, this.lastHorizontalFacing);
+        this.facing = dirRes.moveDir;
+        if (this.facing === "left" || this.facing === "right") {
+          this.lastHorizontalFacing = this.facing === "left" ? -1 : 1;
+        }
+        this.setAnim(`walk_${this.facing}`, false);
+      } else if (this.path.length > 0 && this.pathIndex < this.path.length) {
+        const wp = this.path[this.pathIndex];
+        const pdx = wp.x - this.x;
+        const pdy = wp.y - this.y;
+        const dist = Math.hypot(pdx, pdy);
+        const step = this.speed * dt;
+        if (dist <= Math.max(6, step)) {
+          this.x = wp.x;
+          this.y = wp.y;
+          this.pathIndex += 1;
+          if (this.pathIndex >= this.path.length) {
+            this.path = [];
+            this.pathIndex = 0;
+            this.isMoving = false;
+            this.setAnim("idle", false);
+          }
+        } else {
           this.activeEmote = null;
           this.isMoving = true;
-          const len = Math.hypot(dx, dy);
-          const vx = (dx / len) * this.speed;
-          const vy = (dy / len) * this.speed;
+          const vx = (pdx / dist) * this.speed;
+          const vy = (pdy / dist) * this.speed;
           this.x += vx * dt;
           this.y += vy * dt;
           const dirRes = resolveDirectionWithHysteresis(vx, vy, this.facing, this.lastHorizontalFacing);
           this.facing = dirRes.moveDir;
-          if (this.facing === "left" || this.facing === "right") {
-            this.lastHorizontalFacing = this.facing === "left" ? -1 : 1;
-          }
+          this.lastHorizontalFacing = dirRes.facing;
           this.setAnim(`walk_${this.facing}`, false);
-        } else if (this.path.length > 0 && this.pathIndex < this.path.length) {
-          const wp = this.path[this.pathIndex];
-          const pdx = wp.x - this.x;
-          const pdy = wp.y - this.y;
-          const dist = Math.hypot(pdx, pdy);
-          const step = this.speed * dt;
-          if (dist <= Math.max(6, step)) {
-            this.x = wp.x;
-            this.y = wp.y;
-            this.pathIndex += 1;
-            if (this.pathIndex >= this.path.length) {
-              this.path = [];
-              this.pathIndex = 0;
-              this.isMoving = false;
-            }
-          } else {
-            this.activeEmote = null;
-            this.isMoving = true;
-            const vx = (pdx / dist) * this.speed;
-            const vy = (pdy / dist) * this.speed;
-            this.x += vx * dt;
-            this.y += vy * dt;
-            const dirRes = resolveDirectionWithHysteresis(vx, vy, this.facing, this.lastHorizontalFacing);
-            this.facing = dirRes.moveDir;
-            this.lastHorizontalFacing = dirRes.facing;
-            this.setAnim(`walk_${this.facing}`, false);
-          }
-        } else {
-          this.isMoving = false;
-          if (!this.activeEmote) {
-            this.setAnim(`walk_${this.facing}`, false);
-            this.frameIndex = 0;
-            this.frameTimer = 0;
-          }
+        }
+      } else {
+        this.isMoving = false;
+        if (!this.activeEmote) {
+          this.setAnim("idle", false);
         }
       }
 
@@ -709,35 +712,16 @@
         this.y = Math.max(bounds.minY, Math.min(bounds.maxY, this.y));
       }
 
-      // 2. Cập nhật khung hình hoạt ảnh
-      const def = ANIMS[this.currentAnim] || ANIMS.walk_down;
+      // Chạy đủ 6 frame liên tục cho cả idle lẫn walk
+      const def = ANIMS[this.currentAnim] || ANIMS.idle;
       const cols = this._getActiveCols(this.currentAnim);
-      const shouldAdvance = this.isAttacking || this.isMoving || Boolean(this.activeEmote);
-
-      if (shouldAdvance) {
-        this.frameTimer += dt;
-        const frameDuration = 1 / Math.max(1, def.fps);
-        while (this.frameTimer >= frameDuration) {
-          this.frameTimer -= frameDuration;
-          this.frameIndex += 1;
-          if (this.frameIndex >= cols.length) {
-            if (this.isAttacking || !def.loop) {
-              this.isAttacking = false;
-              this.frameIndex = 0;
-              this.frameTimer = 0;
-              this.setAnim(`walk_${this.facing}`, true);
-              break;
-            } else {
-              this.frameIndex = 0;
-            }
-          }
-        }
-      } else {
-        this.frameIndex = 0;
-        this.frameTimer = 0;
+      this.frameTimer += dt;
+      const frameDuration = 1 / Math.max(1, def.fps);
+      while (this.frameTimer >= frameDuration) {
+        this.frameTimer -= frameDuration;
+        this.frameIndex = (this.frameIndex + 1) % Math.max(1, cols.length);
       }
 
-      // 3. Cập nhật Proton.js (bật emitter tụ điện khi roar)
       if (this.roarEmitter) {
         this.roarEmitter.p.x = this.x;
         this.roarEmitter.p.y = this.y - this.displayHeight * 0.46;
@@ -759,7 +743,7 @@
       const sheet = this.getActiveSpriteSheet();
       if (!isImageReady(sheet)) return;
 
-      const def = ANIMS[this.currentAnim] || ANIMS.walk_down;
+      const sheetName = this.getActiveSheetName();
       const cols = this._getActiveCols(this.currentAnim);
       const safeIdx = Math.max(0, Math.min(cols.length - 1, this.frameIndex));
       const col = cols[safeIdx];
@@ -767,102 +751,46 @@
         sheet.naturalWidth || sheet.width,
         sheet.naturalHeight || sheet.height,
         col,
-        def.row
+        0,
+        sheetName
       );
 
-      const dw = this.displayWidth;
-      const dh = this.displayHeight;
-      const drawX = Math.round(this.x - dw * slice.anchorRatioX);
-      const drawY = Math.round(this.y - dh * slice.anchorRatioY);
+      const lvScale = this.getLevelScaleMultiplier();
+      const bodyH = Math.max(16, Math.round(this.displayHeight * lvScale));
+      const cellDh = Math.round(bodyH / Math.max(0.2, slice.visibleHeightRatio));
+      const cellDw = Math.round(cellDh * (slice.sw / Math.max(1, slice.sh)));
+      const drawX = Math.round(-cellDw * slice.anchorRatioX);
+      const drawY = Math.round(-cellDh * slice.anchorRatioY);
+      // Sprite mới quay TRÁI (-1); lật ngang khi lastHorizontalFacing === 1 (quay PHẢI)
+      const flipX = this.lastHorizontalFacing === 1 ? -1 : 1;
 
       ctx.save();
-      // Bóng đổ mặt đất dưới tâm chân
       ctx.fillStyle = "rgba(6, 14, 24, 0.42)";
       ctx.beginPath();
-      ctx.ellipse(Math.round(this.x), Math.round(this.y), Math.round(dw * 0.25), Math.round(dh * 0.08), 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        Math.round(this.x),
+        Math.round(this.y),
+        Math.round(bodyH * 0.36),
+        Math.round(bodyH * 0.11),
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
 
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(sheet, slice.sx, slice.sy, slice.sw, slice.sh, drawX, drawY, dw, dh);
+      ctx.translate(Math.round(this.x), Math.round(this.y));
+      if (flipX < 0) ctx.scale(-1, 1);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sheet, slice.sx, slice.sy, slice.sw, slice.sh, drawX, drawY, cellDw, cellDh);
 
-      // Chớp sáng tiến hóa Lv 6 -> Lv 7
       if (this.evolveFlashTimer > 0) {
         const alpha = Math.min(0.85, (this.evolveFlashTimer / 0.75) * 0.85);
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = alpha;
-        ctx.drawImage(sheet, slice.sx, slice.sy, slice.sw, slice.sh, drawX, drawY, dw, dh);
+        ctx.drawImage(sheet, slice.sx, slice.sy, slice.sw, slice.sh, drawX, drawY, cellDw, cellDh);
       }
       ctx.restore();
     }
-  }
-
-  const ACTION_SHEET_COLS = 4;
-  const ACTION_SHEET_ROWS = 5;
-  const ACTION_CELL_WIDTH = 192;
-  const ACTION_CELL_HEIGHT = 128;
-  const ACTION_ANCHOR_X = 96;
-  const ACTION_ANCHOR_Y = 121;
-  const ACTION_ROWS = {
-    sit:     { row: 0, fps: 4.0, loop: true  },
-    run:     { row: 1, fps: 9.5, loop: true  },
-    cast:    { row: 2, fps: 7.0, loop: false },
-    slapped: { row: 3, fps: 8.0, loop: false },
-    petted:  { row: 4, fps: 6.0, loop: true  },
-  };
-
-  /**
-   * Map high-priority wolf behaviors to the dedicated 4x5 action sheet (sit/run/cast/slapped/petted).
-   * Returns null when the 8x7 master sheet should be rendered instead (walk/attack/eat/sleep/work/etc.).
-   */
-  function resolveCreatureActionSheetAnim(state = {}) {
-    const {
-      actKey = null,
-      aiState = "IDLE",
-      isMoving = false,
-      isCasting = false,
-      isSleeping = false,
-      isStunned = false,
-      slapFlash = 0,
-      isCombatSprint = false,
-    } = state;
-
-    if (isSleeping || isStunned || actKey === "wolf_sleep") return null;
-
-    let name = null;
-    if (slapFlash > 0 || actKey === "wolf_hurt_shame") {
-      name = "slapped";
-    } else if (actKey === "wolf_happy_pet") {
-      name = "petted";
-    } else if (
-      isCasting ||
-      actKey === "wolf_cast_rain" ||
-      actKey === "wolf_attack_lightning" ||
-      actKey === "wolf_titan_burst"
-    ) {
-      name = "cast";
-    } else if (
-      actKey === "wolf_idle_sit" ||
-      (!isMoving &&
-        !actKey &&
-        (aiState === "WAITING_DECREE" || aiState === "THINKING" || aiState === "OBSERVE_VILLAGER"))
-    ) {
-      name = "sit";
-    } else if (isCombatSprint && isMoving && !actKey) {
-      name = "run";
-    }
-
-    if (!name) return null;
-    const def = ACTION_ROWS[name];
-    return {
-      name,
-      row: def.row,
-      cols: ACTION_SHEET_COLS,
-      fps: def.fps,
-      loop: def.loop,
-      anchorRatioX: ACTION_ANCHOR_X / ACTION_CELL_WIDTH,
-      anchorRatioY: ACTION_ANCHOR_Y / ACTION_CELL_HEIGHT,
-    };
   }
 
   const WolfAnimCore = {
@@ -870,15 +798,10 @@
     SHEET_ROWS,
     CELL_WIDTH,
     CELL_HEIGHT,
+    SPRITE_DEFAULT_FACING,
     FOOT_ANCHOR_X,
     FOOT_ANCHOR_Y,
-    ACTION_SHEET_COLS,
-    ACTION_SHEET_ROWS,
-    ACTION_CELL_WIDTH,
-    ACTION_CELL_HEIGHT,
-    ACTION_ANCHOR_X,
-    ACTION_ANCHOR_Y,
-    ACTION_ROWS,
+    SHEET_META,
     ANIMS,
     clampLevel,
     getSheetFormForLevel,

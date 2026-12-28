@@ -2848,10 +2848,12 @@ test("Gói 3: All 6 Rival Beasts are valid bosses with unique skills (Reflect, S
   const altar = new TownAltar(500, 500, {});
   const village = new VillageManager(altar, {});
 
-  const mockMasterCanvas = sb.document.createElement("canvas");
-  mockMasterCanvas.width = 3072;
-  mockMasterCanvas.height = 1792;
-  const mockAssets = { get: (k) => (k === "wolf_good_master" ? { canvas: mockMasterCanvas, width: 3072, height: 1792 } : null) };
+  const mockWolfCanvas = sb.document.createElement("canvas");
+  mockWolfCanvas.width = 1536;
+  mockWolfCanvas.height = 256;
+  const mockAssets = {
+    get: (k) => (k === "wolf_idle" || k === "wolf_walk" ? { canvas: mockWolfCanvas, width: 1536, height: 256 } : null),
+  };
   for (const kind of expectedKinds) {
     assert.ok(sprites[kind], `Sprite must exist for ${kind}`);
     const beast = new Enemy({ kind, x: 520, y: 500, isDuelBoss: true, sprites });
@@ -3844,9 +3846,9 @@ test("Mana Overflow to Diamonds, Early Wave Rewards (<=15s included), and East Q
   const htmlSrc = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf8");
   const swSrc = fs.readFileSync(path.resolve(process.cwd(), "sw.js"), "utf8");
   assert.ok(htmlSrc.includes("js/village.js?v=16"), "index.html bumped village.js to v16");
-  assert.ok(htmlSrc.includes("js/combat.js?v=20"), "index.html bumped combat.js to v20");
-  assert.ok(htmlSrc.includes("js/main.js?v=35"), "index.html bumped main.js to v35");
-  assert.ok(swSrc.includes("bw2pixel-cache-v28"), "sw.js cache bumped to v28");
+  assert.ok(htmlSrc.includes("js/combat.js?v=21"), "index.html bumped combat.js to v21");
+  assert.ok(htmlSrc.includes("js/main.js?v=36"), "index.html bumped main.js to v36");
+  assert.ok(swSrc.includes("bw2pixel-cache-v29"), "sw.js cache bumped to v29");
   assert.ok(!mainSrc.includes("<small>(+15M)</small>"), "btnCallWave no longer shows old +15M label");
 });
 

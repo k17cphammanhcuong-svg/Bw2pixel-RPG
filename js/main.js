@@ -15214,7 +15214,7 @@
               c.equipment.syncNextUidFromState();
             }
           }
-          c.spriteKey = c.isEvil() ? "wolf_evil" : "wolf_good";
+          c.spriteKey = "wolf_idle";
           c.updateGrowthScale(false);
           if (typeof this.village.refreshSynergies === "function") {
             this.village.refreshSynergies();

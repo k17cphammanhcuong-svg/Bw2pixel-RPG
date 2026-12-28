@@ -214,9 +214,9 @@
     { level: 10, id: "lv10", name: "Thượng Cổ Chiến Thần Lang", minGrowth: 90, minH: 248, maxH: 268, biped: true },
   ];
 
-  // Bố cục lưới chuẩn 8 cột × 7 hàng (13 hoạt ảnh × 4 khung hình) dùng chung cho cả Sói 4 chân & Sói 2 chân
-  const MASTER_SHEET_COLS = 8;
-  const MASTER_SHEET_ROWS = 7;
+  // Bố cục dải ngang chuẩn 6 frame (1536×256 px PNG · 256×256 px/frame) dùng chung cho wolf_idle.png & wolf_walk.png
+  const MASTER_SHEET_COLS = 6;
+  const MASTER_SHEET_ROWS = 1;
 
   const WORK_AURAS = {
     farm: {
@@ -331,7 +331,7 @@
       super({
         id: "divine_wolf",
         name: "Sói Thần",
-        spriteKey: "wolf_good",
+        spriteKey: "wolf_idle",
         x,
         y,
         speed: 138,
@@ -608,7 +608,7 @@
       return this.getStageInfo().level;
     }
 
-    /** Mức 1–6: Sói 4 chân (wolf_good_master); Mức 7–10: Sói 2 chân Chiến Lang (snow_wolf_master) */
+    /** Mức 1–6 / 7–10: đều dùng chung 2 sheet mới wolf_idle & wolf_walk (phân biệt tiến hóa bằng scale & VFX) */
     isBiped() {
       return Boolean(this.getStageInfo().biped);
     }
@@ -2066,7 +2066,7 @@
       const wasEvil = this.isEvil();
       this.alignment = Math.max(-100, Math.min(100, this.alignment + delta));
       const nowEvil = this.isEvil();
-      this.spriteKey = nowEvil ? "wolf_evil" : "wolf_good";
+      this.spriteKey = "wolf_idle";
 
       if (wasEvil !== nowEvil) {
         this.morphFlash = 0.5;
@@ -8021,64 +8021,43 @@
       }
     }
 
-    /** Vẽ ảnh Sói tĩnh (Sói Trắng wolf_good <-> Sói Lửa wolf_evil) bám chân cố định, sắc nét */
-    drawStaticWolfSprite(ctx, goodSprite, evilSprite, evilBlend, dx, dy, destW, destH, alpha = 1) {
-      const drawOne = (spr, a) => {
-        if (!spr || !spr.canvas || a <= 0.005) return;
-        const b = spr.bbox || { x: 0, y: 0, w: spr.width, h: spr.height };
-        ctx.globalAlpha = a;
-        ctx.drawImage(spr.canvas, b.x, b.y, b.w, b.h, dx, dy, destW, destH);
-      };
+    /** Vẽ ảnh Sói tĩnh dự phòng (trỏ về wolf_idle / wolf_walk mới) bám chân cố định, sắc nét */
+    drawStaticWolfSprite(ctx, idleSprite, walkSprite, evilBlend, dx, dy, destW, destH, alpha = 1) {
+      const spr = idleSprite || walkSprite;
+      if (!spr || !spr.canvas || alpha <= 0.005) return;
       const prevA = ctx.globalAlpha;
-      if (evilBlend <= 0.02 || !evilSprite) {
-        drawOne(goodSprite || evilSprite, prevA * alpha);
-      } else if (evilBlend >= 0.98 || !goodSprite) {
-        drawOne(evilSprite || goodSprite, prevA * alpha);
-      } else {
-        drawOne(goodSprite, prevA * alpha);
-        drawOne(evilSprite, prevA * alpha * evilBlend);
-      }
+      const frameW = spr.width / MASTER_SHEET_COLS;
+      const frameH = spr.height / MASTER_SHEET_ROWS;
+      ctx.globalAlpha = prevA * alpha;
+      ctx.drawImage(spr.canvas, 0, 0, frameW, frameH, dx, dy, destW, destH);
       ctx.globalAlpha = prevA;
     }
 
-    /** Vẽ Sói Thần bằng bộ Master Sprite Sheet 8×7 (4 chân: wolf_good_master, 2 chân: snow_wolf_master) + VFX */
+    /** Vẽ Sói Thần bằng bộ 2 sprite sheet mới (wolf_idle.png & wolf_walk.png — dải ngang 6 frame 256×256) + tint Thiện/Ác & VFX */
     renderAnimatedWolf(ctx, assets, showDebug = false) {
       const biped = this.isBiped();
-      const isEvilNow = this.isEvil();
-      const goodBipedSheet = assets && assets.get("snow_wolf_master");
-      const evilBipedSheet = assets && assets.get("wolf_evil_master");
-      const goodQuadSheet = assets && assets.get("wolf_good_master");
-      const evilQuadSheet = assets && assets.get("wolf_evil_cub");
-      const bipedSheet = isEvilNow ? (evilBipedSheet || goodBipedSheet) : goodBipedSheet;
-      const quadSheet = isEvilNow ? (evilQuadSheet || goodQuadSheet) : goodQuadSheet;
-      const masterSprite = biped ? (bipedSheet || quadSheet) : (quadSheet || bipedSheet);
-      const usingBipedSheet = Boolean(masterSprite && masterSprite === bipedSheet);
-      const usingDedicatedEvilSheet = Boolean(
-        masterSprite && (masterSprite === evilBipedSheet || masterSprite === evilQuadSheet)
-      );
-      const actionSheetAsset = assets && assets.get(isEvilNow ? "wolf_evil_actions" : "wolf_good_actions");
-      this._usingMasterSheet = Boolean(masterSprite && masterSprite.canvas);
-      const goodSprite = assets && assets.get("wolf_good");
-      const evilSprite = assets && assets.get("wolf_evil");
-      const refSprite = masterSprite || goodSprite || evilSprite;
+      const idleSheet = assets && assets.get("wolf_idle");
+      const walkSheet = assets && assets.get("wolf_walk");
+      const refSprite = idleSheet || walkSheet;
+      this._usingMasterSheet = Boolean(refSprite && refSprite.canvas);
       if (!refSprite) {
         super.render(ctx, assets, showDebug);
         return;
       }
 
       const evilBlend = this.getEvilVisualBlend();
-      const bbox = refSprite.bbox || { x: 0, y: 0, w: refSprite.width, h: refSprite.height };
-      const sheetW = masterSprite ? (masterSprite.canvas.width || masterSprite.width || 1536) : 1536;
-      const sheetH = masterSprite ? (masterSprite.canvas.height || masterSprite.height || 896) : 896;
-      const swCell = sheetW / 8;
-      const shCell = sheetH / 7;
-      const aspect = this._usingMasterSheet ? (swCell / Math.max(1, shCell)) : (bbox.w / Math.max(1, bbox.h));
+      const sheetW = refSprite.canvas.width || refSprite.width || 1536;
+      const sheetH = refSprite.canvas.height || refSprite.height || 256;
+      const swCell = sheetW / MASTER_SHEET_COLS;
+      const shCell = sheetH / MASTER_SHEET_ROWS;
+      const aspect = swCell / Math.max(1, shCell);
       const destH = Math.max(12, Math.round(this.drawHeight * this.growScale));
       const destW = Math.max(12, Math.round(destH * aspect));
       const visH = destH;
       const visW = destW;
-      const flipX = this.facing === -1 ? -1 : 1;
-      const baseKey = this.isEvil() ? "wolf_evil" : "wolf_good";
+      // Ảnh gốc quay TRÁI (-1); lật ngang khi facing === 1 (quay PHẢI)
+      const flipX = this.facing === 1 ? -1 : 1;
+      const baseKey = "wolf_idle";
       const requestedAnimKey = this.actionAnim ? this.actionAnim.key : baseKey;
 
       const actKey = this.actionAnim ? this.actionAnim.key : null;
@@ -8253,107 +8232,17 @@
       this.renderOrbitingSigils(ctx, "back", drawX, pivotY, visW, visH, biped, baseKey);
 
       ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
+      ctx.imageSmoothingEnabled = false;
       ctx.translate(Math.round(drawX), Math.round(pivotY));
       if (Math.abs(bodyTilt) > 0.001) {
         ctx.rotate(bodyTilt);
       }
 
-      // 4. Vẽ hoạt ảnh Sói Thần: ưu tiên Action Sheet 4×5 (sit/run/cast/slapped/petted) khi phù hợp, mặc định dùng Master Sprite Sheet 8×7
-      if (masterSprite && masterSprite.canvas) {
+      // 4. Vẽ hoạt ảnh Sói Thần bằng 2 sprite sheet mới: wolf_walk (di chuyển) & wolf_idle (đứng yên / hành động dự phòng)
+      if (refSprite && refSprite.canvas) {
         const islandActKey = this.activeIslandAction ? this.activeIslandAction.action : null;
         const isCombatSprint = this.aiState === "COMBAT" && this.isMoving;
         const core = global.WolfAnimCore;
-        const actionPlan =
-          actionSheetAsset &&
-          actionSheetAsset.canvas &&
-          core &&
-          typeof core.resolveCreatureActionSheetAnim === "function"
-            ? core.resolveCreatureActionSheetAnim({
-                actKey,
-                aiState: this.aiState,
-                isMoving: this.isMoving,
-                isCasting,
-                isSleeping,
-                isStunned: isStunnedNow,
-                slapFlash: this.slapFlash || 0,
-                isCombatSprint,
-              })
-            : null;
-
-        if (actionPlan) {
-          const actionGroup = `action_${actionPlan.name}`;
-          if (this._masterAnimName !== actionGroup) {
-            this._masterAnimTime = 0;
-          }
-          this._masterAnimName = actionGroup;
-
-          const aCols = actionPlan.cols || 4;
-          const aRows = 5;
-          const aSheetW = actionSheetAsset.canvas.width || actionSheetAsset.width || 768;
-          const aSheetH = actionSheetAsset.canvas.height || actionSheetAsset.height || 640;
-          const aSw = aSheetW / aCols;
-          const aSh = aSheetH / aRows;
-          const aFrameIdx =
-            core && typeof core.selectFrameIndex === "function"
-              ? core.selectFrameIndex({
-                  isIdlePose: false,
-                  isOneShot: !actionPlan.loop,
-                  animTimer: this._masterAnimTime,
-                  actionTimer: !actionPlan.loop && this.actionAnim ? this.actionAnim.timer : null,
-                  actionDuration: !actionPlan.loop && this.actionAnim ? this.actionAnim.duration : null,
-                  colsLength: aCols,
-                  fps: actionPlan.fps,
-                })
-              : Math.floor((this._masterAnimTime || 0) * actionPlan.fps) % aCols;
-
-          this._lastAnimName = actionPlan.name;
-          this._lastAnimFrame = aFrameIdx;
-
-          const aScale = destH / Math.max(1, aSh);
-          const aDw = Math.max(1, Math.round(aSw * aScale));
-          const aDh = Math.max(1, Math.round(aSh * aScale));
-          const aDx = Math.round(-aDw * (actionPlan.anchorRatioX || 0.5));
-          const aDy = Math.round(-aDh * (actionPlan.anchorRatioY || 121 / 128));
-
-          scaleX += this.stepSquash || 0;
-          scaleY -= this.stepSquash || 0;
-          // Action sheet is authored facing RIGHT; flip horizontally for left-facing.
-          ctx.scale(flipX * scaleX, scaleY);
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(
-            actionSheetAsset.canvas,
-            aFrameIdx * aSw,
-            actionPlan.row * aSh,
-            aSw,
-            aSh,
-            aDx,
-            aDy,
-            aDw,
-            aDh
-          );
-
-          const isHitFlash = this.slapFlash > 0 && Math.floor(this.slapFlash * 25) % 2 === 0;
-          if (this.morphFlash > 0 || isHitFlash) {
-            const flashAlpha = isHitFlash ? 0.72 : Math.min(0.75, (this.morphFlash / 0.5) * 0.72);
-            ctx.save();
-            ctx.globalCompositeOperation = "lighter";
-            ctx.globalAlpha = flashAlpha;
-            ctx.drawImage(
-              actionSheetAsset.canvas,
-              aFrameIdx * aSw,
-              actionPlan.row * aSh,
-              aSw,
-              aSh,
-              aDx,
-              aDy,
-              aDw,
-              aDh
-            );
-            ctx.restore();
-          }
-        } else {
         const resolved =
           core && typeof core.resolveCreatureMasterAnim === "function"
             ? core.resolveCreatureMasterAnim({
@@ -8366,71 +8255,72 @@
                 isCasting,
                 isSleeping,
                 isStunned: isStunnedNow,
-                usingBipedSheet,
                 isCombatSprint,
               })
             : {
-                animName: "walk_down",
+                animName: this.isMoving ? "walk" : "idle",
+                sheetName: this.isMoving ? "walk" : "idle",
+                sheetKey: this.isMoving ? "wolf_walk" : "wolf_idle",
                 row: 0,
-                cols: [0, 1, 2, 3],
-                fps: 6.5,
-                isIdlePose: !this.isMoving && !this.actionAnim,
-                isOneShot: isMeleeStrike,
+                cols: [0, 1, 2, 3, 4, 5],
+                fps: this.isMoving ? 9.0 : 6.5,
+                isIdlePose: false,
+                isOneShot: false,
+                anchorRatioX: this.isMoving ? 124 / 256 : 115 / 256,
+                anchorRatioY: this.isMoving ? 247 / 256 : 250 / 256,
+                visibleHeightRatio: this.isMoving ? 228 / 256 : 194 / 256,
               };
 
-        // Không reset _masterAnimTime khi chuyển hướng walk_* để bước chân không bị giật về frame 0
-        const oldGroup = (this._masterAnimName || "").startsWith("walk_") ? "walk" : this._masterAnimName;
-        const newGroup = resolved.animName.startsWith("walk_") ? "walk" : resolved.animName;
-        if (oldGroup !== newGroup) {
+        const wantWalk = resolved.sheetName === "walk";
+        const activeSheet = wantWalk ? (walkSheet || idleSheet) : (idleSheet || walkSheet);
+        const actualSheetName = activeSheet === walkSheet ? "walk" : "idle";
+
+        if (this._masterAnimName !== actualSheetName) {
           this._masterAnimTime = 0;
         }
-        this._masterAnimName = resolved.animName;
+        this._masterAnimName = actualSheetName;
 
-        const animCols = resolved.cols;
+        const animCols = resolved.cols && resolved.cols.length ? resolved.cols : [0, 1, 2, 3, 4, 5];
         const frameIdx =
           core && typeof core.selectFrameIndex === "function"
             ? core.selectFrameIndex({
-                isIdlePose: resolved.isIdlePose,
-                isOneShot: resolved.isOneShot,
+                isIdlePose: false,
+                isOneShot: false,
                 animTimer: this._masterAnimTime,
-                actionTimer: this.actionAnim ? this.actionAnim.timer : null,
-                actionDuration: this.actionAnim ? this.actionAnim.duration : null,
                 colsLength: animCols.length,
                 fps: resolved.fps,
               })
-            : resolved.isIdlePose
-            ? 0
             : Math.floor((this._masterAnimTime || 0) * resolved.fps) % animCols.length;
 
         const col = animCols[Math.max(0, Math.min(animCols.length - 1, frameIdx))];
-        const row = resolved.row;
-        this._lastAnimName = resolved.animName;
+        this._lastAnimName = actualSheetName;
         this._lastAnimFrame = frameIdx;
 
-        const sheetW = masterSprite.canvas.width || masterSprite.width || 1536;
-        const sheetH = masterSprite.canvas.height || masterSprite.height || 896;
+        const curSheetW = activeSheet.canvas.width || activeSheet.width || 1536;
+        const curSheetH = activeSheet.canvas.height || activeSheet.height || 256;
         const slice =
           core && typeof core.computeSpriteSlice === "function"
-            ? core.computeSpriteSlice(sheetW, sheetH, col, row)
+            ? core.computeSpriteSlice(curSheetW, curSheetH, col, 0, actualSheetName)
             : {
-                sx: col * (sheetW / MASTER_SHEET_COLS),
-                sy: row * (sheetH / MASTER_SHEET_ROWS),
-                sw: sheetW / MASTER_SHEET_COLS,
-                sh: sheetH / MASTER_SHEET_ROWS,
-                anchorRatioX: 0.5,
-                anchorRatioY: 243 / 256,
+                sx: col * (curSheetW / MASTER_SHEET_COLS),
+                sy: 0,
+                sw: curSheetW / MASTER_SHEET_COLS,
+                sh: curSheetH,
+                anchorRatioX: actualSheetName === "walk" ? 124 / 256 : 115 / 256,
+                anchorRatioY: actualSheetName === "walk" ? 247 / 256 : 250 / 256,
+                visibleHeightRatio: actualSheetName === "walk" ? 228 / 256 : 194 / 256,
               };
         const { sx, sy, sw, sh } = slice;
 
-        const masterScale = destH / Math.max(1, sh);
-        const masterDw = Math.max(1, Math.round(sw * masterScale));
-        const masterDh = Math.max(1, Math.round(sh * masterScale));
+        // Chuẩn hóa chiều cao phần thân nhìn thấy giữa idle & walk để không bị giật kích thước khi đổi trạng thái
+        const visRatio = slice.visibleHeightRatio || 0.85;
+        const masterDh = Math.max(16, Math.round(destH / visRatio));
+        const masterDw = Math.max(16, Math.round(masterDh * (sw / Math.max(1, sh))));
         const masterDx = Math.round(-masterDw * slice.anchorRatioX);
         const masterDy = Math.round(-masterDh * slice.anchorRatioY);
 
-        scaleX += (this.stepSquash || 0);
-        scaleY -= (this.stepSquash || 0);
-        // Nhún nhẹ Squash & Stretch bám theo FOOT_ANCHOR khi chạy & khi vừa tung đòn
+        scaleX += this.stepSquash || 0;
+        scaleY -= this.stepSquash || 0;
         if (this.isMoving) {
           const phase = (this.walkCycle || 0) * Math.PI * 2;
           const sq = Math.sin(phase) * 0.025;
@@ -8448,10 +8338,11 @@
             scaleY *= 1 + 0.06 * fxRatio;
           }
         }
-        ctx.scale(scaleX, scaleY);
+        // Sprite mới gốc quay TRÁI (-1); lật ngang khi facing === 1 (quay PHẢI)
+        ctx.scale(flipX * scaleX, scaleY);
 
-        // Hiệu ứng Sói Lửa (Evil Blend): chỉ phủ tint khi chưa dùng sheet Evil riêng (wolf_evil_master / wolf_evil_cub)
-        if (!usingDedicatedEvilSheet && evilBlend > 0.05 && typeof document !== "undefined") {
+        // Phân biệt Thiện / Ác bằng hiệu ứng tint màu trực tiếp trên 2 sheet mới (không load ảnh Ác cũ)
+        if (evilBlend > 0.05 && typeof document !== "undefined") {
           if (!this._tintCanvas) {
             this._tintCanvas = document.createElement("canvas");
             this._tintCtx = this._tintCanvas.getContext("2d");
@@ -8464,18 +8355,17 @@
           tctx.clearRect(0, 0, masterDw, masterDh);
           tctx.globalCompositeOperation = "source-over";
           tctx.globalAlpha = 1;
-          tctx.imageSmoothingEnabled = true;
-          tctx.imageSmoothingQuality = "high";
-          tctx.drawImage(masterSprite.canvas, sx, sy, sw, sh, 0, 0, masterDw, masterDh);
+          tctx.imageSmoothingEnabled = false;
+          tctx.drawImage(activeSheet.canvas, sx, sy, sw, sh, 0, 0, masterDw, masterDh);
           tctx.globalCompositeOperation = "source-atop";
-          tctx.globalAlpha = Math.min(0.62, evilBlend * 0.55);
+          tctx.globalAlpha = Math.min(0.58, evilBlend * 0.52);
           tctx.fillStyle = "#ff4a22";
           tctx.fillRect(0, 0, masterDw, masterDh);
           tctx.globalCompositeOperation = "source-over";
           tctx.globalAlpha = 1;
           ctx.drawImage(this._tintCanvas, masterDx, masterDy, masterDw, masterDh);
         } else {
-          ctx.drawImage(masterSprite.canvas, sx, sy, sw, sh, masterDx, masterDy, masterDw, masterDh);
+          ctx.drawImage(activeSheet.canvas, sx, sy, sw, sh, masterDx, masterDy, masterDw, masterDh);
         }
 
         // Chớp sáng biến hình / bị phạt
@@ -8485,33 +8375,8 @@
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
           ctx.globalAlpha = flashAlpha;
-          ctx.drawImage(masterSprite.canvas, sx, sy, sw, sh, masterDx, masterDy, masterDw, masterDh);
+          ctx.drawImage(activeSheet.canvas, sx, sy, sw, sh, masterDx, masterDy, masterDw, masterDh);
           ctx.restore();
-        }
-        }
-      } else {
-        let fbSx = scaleX;
-        let fbSy = scaleY;
-        if (this.isMoving) {
-          const phase = (this.walkCycle || 0) * Math.PI * 2;
-          const sq = Math.sin(phase) * 0.025;
-          fbSx *= 1 + sq;
-          fbSy *= 1 - sq;
-        }
-        if ((this._slashFxTimer || 0) > 0) {
-          const fxRatio = Math.min(1, this._slashFxTimer / 0.12);
-          fbSx *= 1 + 0.06 * fxRatio;
-          fbSy *= 1 - 0.05 * fxRatio;
-        }
-        ctx.scale(flipX * fbSx, fbSy);
-        this.drawStaticWolfSprite(ctx, goodSprite, evilSprite, evilBlend, dx, dy, destW, destH, 1);
-
-        // 4b. Chớp sáng biến hình / bị tát
-        const isHitFlash = this.slapFlash > 0 && Math.floor(this.slapFlash * 25) % 2 === 0;
-        if (this.morphFlash > 0 || isHitFlash) {
-          const flashAlpha = isHitFlash ? 0.72 : Math.min(0.75, (this.morphFlash / 0.5) * 0.72);
-          ctx.globalCompositeOperation = "lighter";
-          this.drawStaticWolfSprite(ctx, goodSprite, evilSprite, evilBlend, dx, dy, destW, destH, flashAlpha);
         }
       }
       ctx.restore();

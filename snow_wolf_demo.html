@@ -208,7 +208,7 @@
             <button id="btnLvUp" class="lv-btn" type="button" title="Tăng cấp (+)">+</button>
           </div>
         </div>
-        Hoạt ảnh: <span id="statAnim" style="color: #ffe27a; font-weight: 600">walk_down</span> · Frame: <span id="statFrame">1/4</span><br>
+        Hoạt ảnh: <span id="statAnim" style="color: #ffe27a; font-weight: 600">idle</span> · Frame: <span id="statFrame">1/6</span><br>
         Tọa độ chân: <span id="statPos">480, 320</span> · FPS: <span id="statFPS">60</span>
       </div>
 
@@ -237,7 +237,7 @@
   <script src="libs/proton.min.js"></script>
   <script src="libs/pathfinding-browser.min.js"></script>
   <script src="js/orientation_lock.js?v=20261210b"></script>
-  <script src="js/snow_wolf_animator.js?v=8"></script>
+  <script src="js/snow_wolf_animator.js?v=9"></script>
   <script>
     (function () {
       "use strict";
@@ -254,11 +254,11 @@
       const btnLvDown = document.getElementById("btnLvDown");
       const btnLvUp = document.getElementById("btnLvUp");
 
-      // Nạp 2 Master Sprite Sheet 8×7 (1536×896 px WebP): Lv 1–6 (4 chân) & Lv 7–10 (2 chân)
-      const img4Leg = new Image();
-      img4Leg.src = "assets/wolf_good_master_4frames_v2.webp?v=5";
-      const img2Leg = new Image();
-      img2Leg.src = "assets/snow_wolf_master_4frames.webp?v=5";
+      // Nạp 2 Sprite Sheet ngang 6 frame (1536×256 px PNG · 256×256 px/frame) dùng chung mọi cấp độ & biến thể
+      const imgIdle = new Image();
+      imgIdle.src = "assets/wolf_idle.png?v=1";
+      const imgWalk = new Image();
+      imgWalk.src = "assets/wolf_walk.png?v=1";
 
       // Vật cản tinh thể băng cho A* Pathfinding (lưới 20×12, mỗi ô 48×48px)
       const CELL = 48;
@@ -269,20 +269,20 @@
       ];
 
       function syncLevelBadge(lv) {
-        statLevel.textContent = `Lv ${lv} · ${lv >= 7 ? "2 Chân Chiến Binh" : "4 Chân"}`;
+        statLevel.textContent = `Lv ${lv} · ${lv >= 7 ? "Tiến Hóa" : "Cơ Bản"}`;
         statLevel.classList.toggle("is-evolved", lv >= 7);
       }
 
-      const wolf = new SnowWolfAnimator(null, {
-        fourLeggedImage: img4Leg,
-        twoLeggedImage: img2Leg,
+      const wolf = new SnowWolfAnimator(imgIdle, {
+        idleImage: imgIdle,
+        walkImage: imgWalk,
         fxCanvas,
         level: 1,
         x: canvas.width / 2,
         y: canvas.height / 2 + 24,
-        scale: 0.5,
-        displayWidth: 192,
-        displayHeight: 128,
+        scale: 0.6,
+        displayWidth: 154,
+        displayHeight: 154,
         speed: 195,
         gridCols: 20,
         gridRows: 12,

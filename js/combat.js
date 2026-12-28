@@ -2415,84 +2415,92 @@
         ctx.restore();
       }
 
-      // Vẽ riêng cho 🌑 Sói Bóng Đêm từ sprite sheet Sói 4 chân (wolf_good_master) — cache trước strip 4x2 nhỏ để mượt 60FPS & không lag filter mỗi khung hình
-      const quadWolfAsset = this.kind === "rival_shadow_wolf" && assets && typeof assets.get === "function" ? assets.get("wolf_good_master") : null;
-      const quadWolfSheet = quadWolfAsset && (quadWolfAsset.canvas || (quadWolfAsset.tagName ? quadWolfAsset : null));
-      if (this.kind === "rival_shadow_wolf" && quadWolfSheet && quadWolfSheet.width > 0 && quadWolfSheet.height > 0) {
-        const cols = 8;
-        const rows = 7;
-        const cw = quadWolfSheet.width / cols;
-        const ch = quadWolfSheet.height / rows;
-        const drawH = this.drawHeight;
-        const drawW = Math.round(drawH * (cw / ch));
-        let shadowStrip = quadWolfSheet._shadowWolfStrip;
+      // Vẽ riêng cho 🌑 Sói Bóng Đêm từ 2 sprite sheet Sói mới (wolf_idle / wolf_walk — 6 frame ngang 256×256, gốc hướng trái)
+      const isShadowWolf = this.kind === "rival_shadow_wolf" && assets && typeof assets.get === "function";
+      const shadowAssetKey = this.isMoving ? "wolf_walk" : "wolf_idle";
+      const shadowWolfAsset = isShadowWolf
+        ? (assets.get(shadowAssetKey) || assets.get(this.isMoving ? "wolf_idle" : "wolf_walk"))
+        : null;
+      const shadowWolfSheet = shadowWolfAsset && (shadowWolfAsset.canvas || (shadowWolfAsset.tagName ? shadowWolfAsset : null));
+      if (this.kind === "rival_shadow_wolf" && shadowWolfSheet && shadowWolfSheet.width > 0 && shadowWolfSheet.height > 0) {
+        const cols = 6;
+        const cw = shadowWolfSheet.width / cols;
+        const ch = shadowWolfSheet.height;
+        const isWalkFrame = shadowAssetKey === "wolf_walk" && shadowWolfAsset === assets.get("wolf_walk");
+        const visibleHeightRatio = isWalkFrame ? (228 / 256) : (194 / 256);
+        const anchorRatioX = isWalkFrame ? (124 / 256) : (115 / 256);
+        const anchorRatioY = isWalkFrame ? (247 / 256) : (250 / 256);
+        const drawH = Math.max(12, Math.round(this.drawHeight / visibleHeightRatio));
+        const drawW = Math.round(drawH * (cw / Math.max(1, ch)));
+        let shadowStrip = shadowWolfSheet._shadowWolfStrip;
         if (!shadowStrip && typeof document !== "undefined" && document.createElement) {
-          const cellW = 144;
-          const cellH = Math.max(64, Math.round(cellW * (ch / cw)));
+          const cellW = 128;
+          const cellH = Math.max(64, Math.round(cellW * (ch / Math.max(1, cw))));
           shadowStrip = document.createElement("canvas");
-          shadowStrip.width = cellW * 4;
-          shadowStrip.height = cellH * 2;
+          shadowStrip.width = cellW * cols;
+          shadowStrip.height = cellH;
           const sctx = shadowStrip.getContext("2d");
           if (sctx) {
             sctx.imageSmoothingEnabled = false;
             sctx.filter = "brightness(0.42) contrast(1.45) hue-rotate(225deg)";
-            for (let r = 0; r < 2; r++) {
-              for (let c = 0; c < 4; c++) {
-                sctx.drawImage(quadWolfSheet, c * cw, r * ch, cw, ch, c * cellW, r * cellH, cellW, cellH);
-              }
+            for (let c = 0; c < cols; c++) {
+              sctx.drawImage(shadowWolfSheet, c * cw, 0, cw, ch, c * cellW, 0, cellW, cellH);
             }
             sctx.filter = "none";
             // Phủ nhẹ lớp tím tối source-atop để tương thích cả Safari/iOS không hỗ trợ ctx.filter
             sctx.globalCompositeOperation = "source-atop";
-            sctx.fillStyle = "rgba(42, 10, 74, 0.32)";
+            sctx.fillStyle = "rgba(42, 10, 74, 0.36)";
             sctx.fillRect(0, 0, shadowStrip.width, shadowStrip.height);
             sctx.globalCompositeOperation = "source-over";
           }
           shadowStrip._cellW = cellW;
           shadowStrip._cellH = cellH;
-          quadWolfSheet._shadowWolfStrip = shadowStrip;
+          shadowWolfSheet._shadowWolfStrip = shadowStrip;
         }
         ctx.save();
-        const row = this.isMoving ? 1 : 0;
-        const col = Math.floor(this.animTime * (this.isMoving ? 9 : 4.5)) % 4;
+        ctx.imageSmoothingEnabled = false;
+        const col = Math.floor(this.animTime * (isWalkFrame ? 9.0 : 6.0)) % cols;
         const px = Math.round(this.x);
         const py = Math.round(this.y - this.z);
         // Bóng đất tím đen
         ctx.fillStyle = "rgba(18, 6, 34, 0.46)";
         ctx.beginPath();
-        ctx.ellipse(px, Math.round(this.y + 3), Math.round(drawW * 0.36), Math.round(drawW * 0.15), 0, 0, Math.PI * 2);
+        ctx.ellipse(px, Math.round(this.y + 3), Math.round(drawW * 0.32), Math.round(drawW * 0.12), 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.translate(px, py);
-        if (this.facing < 0) ctx.scale(-1, 1);
+        // Sprite mới gốc quay TRÁI (facing < 0); lật ngang khi quay PHẢI (facing > 0)
+        if (this.facing > 0) ctx.scale(-1, 1);
+        const dx = Math.round(-drawW * anchorRatioX);
+        const dy = Math.round(-drawH * anchorRatioY);
         if (shadowStrip && shadowStrip._cellW) {
           ctx.drawImage(
             shadowStrip,
             col * shadowStrip._cellW,
-            row * shadowStrip._cellH,
+            0,
             shadowStrip._cellW,
             shadowStrip._cellH,
-            Math.round(-drawW * 0.5),
-            Math.round(-drawH * (243 / 256)),
+            dx,
+            dy,
             drawW,
             drawH
           );
         } else {
-          ctx.drawImage(quadWolfSheet, col * cw, row * ch, cw, ch, Math.round(-drawW * 0.5), Math.round(-drawH * (243 / 256)), drawW, drawH);
+          ctx.drawImage(shadowWolfSheet, col * cw, 0, cw, ch, dx, dy, drawW, drawH);
         }
         if (this.hitFlash > 0) {
           ctx.globalAlpha = 0.55;
           ctx.fillStyle = "#ffe8f0";
           ctx.beginPath();
-          ctx.ellipse(0, Math.round(-drawH * 0.45), Math.round(drawW * 0.34), Math.round(drawH * 0.34), 0, 0, Math.PI * 2);
+          ctx.ellipse(0, Math.round(-this.drawHeight * 0.45), Math.round(drawW * 0.28), Math.round(this.drawHeight * 0.34), 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
         }
-        // Mắt đỏ rực đặc trưng Sói Bóng Đêm
+        // Mắt đỏ rực đặc trưng Sói Bóng Đêm (hướng gốc sang trái)
         ctx.fillStyle = "#ff2442";
-        ctx.fillRect(Math.round(drawW * 0.14), Math.round(-drawH * 0.58), 5, 4);
+        ctx.fillRect(Math.round(-drawW * 0.16), Math.round(-this.drawHeight * 0.62), 5, 4);
         ctx.fillStyle = "#ffb8c6";
-        ctx.fillRect(Math.round(drawW * 0.16), Math.round(-drawH * 0.58), 2, 2);
+        ctx.fillRect(Math.round(-drawW * 0.15), Math.round(-this.drawHeight * 0.62), 2, 2);
         ctx.restore();
       } else if (this.isFlying) {
         // Vẽ Quái Bay Bắt Dân (harpy_raider): bóng mờ bên dưới + cánh vỗ theo animTime + dân làng vùng vẫy dưới móng

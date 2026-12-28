@@ -10,14 +10,8 @@
 
   const ASSET_MANIFEST = {
     island_map: "assets/island_map.webp?v=1",
-    snow_wolf_master: "assets/snow_wolf_master_4frames.webp?v=5",
-    wolf_good_master: "assets/wolf_good_master_4frames_v2.webp?v=5",
-    wolf_evil_master: "assets/wolf_evil_master_4frames.webp?v=1",
-    wolf_evil_cub: "assets/wolf_evil_cub_4frames.webp?v=1",
-    wolf_good_actions: "assets/wolf_good_actions.webp?v=1",
-    wolf_evil_actions: "assets/wolf_evil_actions.webp?v=1",
-    wolf_good: "assets/wolf_good.png?v=2",
-    wolf_evil: "assets/wolf_evil.png?v=2",
+    wolf_idle: "assets/wolf_idle.png?v=1",
+    wolf_walk: "assets/wolf_walk.png?v=1",
     villager_male: "assets/villager_male.png",
     villager_female: "assets/villager_female.png",
     villager_male_sheet: "assets/villager_male_sheet.png?v=1",
@@ -349,13 +343,8 @@
       if (!img) return null;
       const isRawImage =
         key === "island_map" ||
-        key.includes("snow_wolf") ||
-        key.includes("wolf_good_master") ||
-        key.includes("wolf_evil_master") ||
-        key.includes("wolf_evil_cub") ||
-        key.includes("wolf_good_actions") ||
-        key.includes("wolf_evil_actions") ||
-        key.includes("master") ||
+        key === "wolf_idle" ||
+        key === "wolf_walk" ||
         key.includes("spritesheet") ||
         key.includes("_sheet") ||
         key.includes("sanctuary_well");
